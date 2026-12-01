@@ -343,3 +343,85 @@ def test_refresh_snapshot_cache_has_optional_owner_and_lifetime_lease(tmp_path, 
     kwargs = {"cache_owner": owner} if managed else {}
     refresh_module.refresh_database(qq_number=123, output_dir=output, snapshot_root=snapshots, pid=42, **kwargs)
     assert seen and not seen[0].exists()
+
+
+def synthetic_refresh_source(tmp_path, monkeypatch):
+    """Use local synthetic snapshots; never inspect a real account or process."""
+    encrypted = tmp_path / 'synthetic-encrypted'
+    encrypted.mkdir()
+    databases = []
+    for name in ('group_info.db', 'nt_msg.db'):
+        path = encrypted / name
+        path.write_bytes(b'synthetic-encrypted-bytes')
+        databases.append(('synthetic', str(path), b's' * 16))
+    original_isdir = refresh_module.os.path.isdir
+    monkeypatch.setattr(refresh_module.os.path, 'isdir',
+                        lambda path: True if 'Tencent Files' in str(path) else original_isdir(path))
+    monkeypatch.setattr(refresh_module, '_collect_db_info', lambda _: (databases, {}))
+    monkeypatch.setattr(refresh_module, '_derive_enc_key', lambda *_: b'k' * 32)
+    monkeypatch.setattr(refresh_module, '_verify_key_hmac', lambda *_: True)
+    def decrypt(source, destination, key, **kwargs):
+        destination.write_bytes(b'synthetic-new-database')
+        return True
+    monkeypatch.setattr(refresh_module, '_decrypt_db', decrypt)
+    return tmp_path / 'synthetic-output'
+
+
+def test_source_success_signal_only_after_actual_core_refresh(tmp_path, monkeypatch):
+    import json
+    from datetime import datetime
+    output = synthetic_refresh_source(tmp_path, monkeypatch)
+    result = refresh_module.refresh_database(qq_number=123, output_dir=output, pid=42)
+    assert result.success is True
+    status = json.loads((output / 'source-refresh.json').read_text(encoding='utf-8'))
+    assert set(status) == {'version','state','started_at','checked_at','refreshed_at','error_code'}
+    assert status['version']==2 and status['state']=='ok'
+    assert datetime.fromisoformat(status['refreshed_at']) >= datetime.fromisoformat(status['started_at'])
+    assert not list(output.glob('.source-refresh-*.tmp'))
+    saved = (output / 'source-refresh.json').read_bytes()
+    monkeypatch.setattr(refresh_module, '_verify_key_hmac', lambda *_: False)
+    assert refresh_module.refresh_database(qq_number=123, output_dir=output, pid=42).success is False
+    failed=json.loads((output/'source-refresh.json').read_text(encoding='utf-8'))
+    assert failed['state']=='failed' and failed['refreshed_at']==status['refreshed_at']
+    assert failed['error_code']=='keys_unavailable'
+    assert (output / 'nt_msg.db').read_bytes() == b'synthetic-new-database'
+
+
+def test_cached_database_validation_does_not_advance_refresh_signal(tmp_path, monkeypatch):
+    output = tmp_path / 'synthetic-cache'
+    output.mkdir()
+    tables = {'group_info.db': 'group_list("60001", "60007")',
+              'nt_msg.db': 'group_msg_table("40001", "40020", "40021", "40050", "40800", "40027")'}
+    for filename, definition in tables.items():
+        with sqlite3.connect(output / filename) as connection:
+            connection.execute('CREATE TABLE ' + definition)
+    signal = output / 'source-refresh.json'
+    signal.write_text('{"version":1,"started_at":"2026-11-26T10:00:00+00:00","refreshed_at":"2026-11-26T10:00:00+00:00"}', encoding='utf-8')
+    before = signal.read_bytes()
+    assert refresh_module.refresh_database(qq_number=0, output_dir=output).success is True
+    assert signal.read_bytes() == before
+
+
+def test_signal_write_failure_preserves_successful_database_refresh(tmp_path, monkeypatch):
+    output = synthetic_refresh_source(tmp_path, monkeypatch)
+    real_replace = refresh_module.os.replace
+    def replace(source, target):
+        if Path(target).name == 'source-refresh.json':
+            raise PermissionError('synthetic write denial')
+        return real_replace(source, target)
+    monkeypatch.setattr(refresh_module.os, 'replace', replace)
+    assert refresh_module.refresh_database(qq_number=123, output_dir=output, pid=42).success is True
+    assert (output / 'nt_msg.db').read_bytes() == b'synthetic-new-database'
+    assert not (output / 'source-refresh.json').exists()
+    assert not list(output.glob('.source-refresh-*.tmp'))
+
+def test_refresh_exception_records_source_failure_event(tmp_path,monkeypatch):
+    import json
+    output=tmp_path/'exception-output';output.mkdir()
+    def denied():raise PermissionError('private-path-must-not-leak')
+    monkeypatch.setattr(refresh_module,'_find_qq_main_pid',denied)
+    with pytest.raises(PermissionError):refresh_module.refresh_database(qq_number=123,output_dir=output)
+    event=json.loads((output/'source-refresh.json').read_text(encoding='utf-8'))
+    assert event['version']==2 and event['state']=='failed'
+    assert event['error_code']=='other'
+    assert 'private-path' not in json.dumps(event)

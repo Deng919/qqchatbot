@@ -50,6 +50,12 @@ class WeChatArchiveCollector(Collector):
         if group_id!=self.source.group_id:raise ValueError('微信来源群不匹配')
         if start.tzinfo is None or end.tzinfo is None:raise ValueError('采集时间需要时区')
         with self._open() as (db,binding):
+            names={}
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_sender_names'").fetchone():
+                names={row['sender_id']:row['display_name'].strip() for row in db.execute(
+                    'SELECT sender_id,display_name FROM archive_sender_names WHERE group_id=?',
+                    (self.source.native_group_id,))
+                    if isinstance(row['display_name'],str) and row['display_name'].strip()}
             rows=db.execute("""SELECT * FROM archive_messages WHERE platform='wechat' AND group_id=?
                 AND create_time>=? AND create_time<=? ORDER BY create_time,sort_seq,shard,local_id""",
                 (self.source.native_group_id,start.timestamp(),end.timestamp()))
@@ -64,7 +70,8 @@ class WeChatArchiveCollector(Collector):
                             'shard':row['shard'],'local_id':row['local_id'],'server_id':row['server_id']}
                 yield NormalizedMessage(msg_id='wx-'+digest,group_id=group_id,sender_qq=None,
                     timestamp=datetime.fromtimestamp(row['create_time'],timezone.utc),message_type=kind,text=text,
-                    content_json={'platform':'wechat','wechat':provenance,'sender_name':row['sender_id'] or '未知成员'},
+                    content_json={'platform':'wechat','wechat':provenance,
+                                  'sender_name':names.get(row['sender_id']) or row['sender_id'] or '未知成员'},
                     raw_digest=digest,source_id='wechat:'+self.source.source_key+':'+binding,
                     device_id='local-wechat-archive',collected_at=datetime.now(timezone.utc))
 

@@ -418,6 +418,7 @@
     {% endif %}
   </header>
   <main id="main-content">
+    {% if request.app.state.cookie.verify(request.cookies.get('qq_digest_session')) %}{% include "source_health.html" %}{% endif %}
     <div id="storage-handoff-banner" role="status" aria-live="polite" {% if not storage_handoff.get('read_only') %}hidden{% endif %}
          style="margin:16px 28px;padding:12px 16px;border:1px solid var(--orange);border-radius:var(--radius);background:var(--orange-soft);color:var(--text)">{{ storage_handoff.get('message', '') }}。当前内容可以继续查看，变更和自动任务已暂停。</div>
     <header class="page-toolbar">

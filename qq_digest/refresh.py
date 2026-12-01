@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import ctypes
+from functools import wraps
 import hashlib
 import hmac as hmac_mod
 import logging
+import json
 import os
 import shutil
 import sqlite3
@@ -18,6 +20,7 @@ from contextlib import ExitStack
 from ctypes import windll, byref, sizeof, create_string_buffer
 from ctypes.wintypes import DWORD, HMODULE
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -550,6 +553,64 @@ def _scan_by_salt(handle: int, salt_hexes: list[str]) -> dict[str, tuple[int, st
     return results
 
 
+
+def _record_source_refresh(output_dir: Path, started: float, *, error_code=None) -> None:
+    """Record the actual refresh outcome, separately from a longer digest job."""
+    temporary = None
+    try:
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        now = datetime.now(timezone.utc).isoformat()
+        refreshed = now if error_code is None else None
+        if error_code is not None:
+            try:
+                with (output_dir / 'source-refresh.json').open('rb') as stream:
+                    raw = stream.read(4097)
+                previous = json.loads(raw) if len(raw) <= 4096 else {}
+                value = previous.get('refreshed_at') if isinstance(previous, dict) else None
+                if isinstance(value, str) and datetime.fromisoformat(value).tzinfo is not None:
+                    refreshed = value
+            except (OSError, ValueError, UnicodeError):
+                pass
+        payload = {'version': 2, 'state': 'ok' if error_code is None else 'failed',
+                   'started_at': datetime.fromtimestamp(started, timezone.utc).isoformat(),
+                   'checked_at': now, 'refreshed_at': refreshed, 'error_code': error_code}
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=output_dir,
+                                         prefix='.source-refresh-', suffix='.tmp', delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(payload, stream)
+        os.replace(temporary, output_dir / 'source-refresh.json')
+    except (OSError, TypeError, ValueError):
+        logger.warning('Source refresh health outcome could not be saved')
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _track_source_refresh(function):
+    @wraps(function)
+    def tracked(*args, **kwargs):
+        started = time.time()
+        output_dir = kwargs.get('output_dir')
+        from .source_health import _category
+        try:
+            result = function(*args, **kwargs)
+        except Exception as exc:
+            if isinstance(output_dir, (str, Path)):
+                _record_source_refresh(Path(output_dir), started, error_code=_category(str(exc)))
+            raise
+        if not result.success and isinstance(output_dir, (str, Path)):
+            # Only the allowlisted category is persisted; no paths or errors.
+            _record_source_refresh(Path(output_dir), started,
+                                   error_code=_category(' '.join([result.message, *result.errors])))
+        return result
+    return tracked
+
+
+@_track_source_refresh
 def refresh_database(
     *,
     qq_number: str | int,
@@ -743,6 +804,8 @@ def refresh_database(
         if missing_core:
             errors.append("核心数据库未刷新: " + ", ".join(missing_core))
 
+    if not missing_core:
+        _record_source_refresh(output_dir, start)
     elapsed = time.time() - start
     msg = f"刷新完成: {ok_count} 个数据库成功, {fail_count} 个失败, 耗时 {elapsed:.1f}s"
     return RefreshResult(

@@ -429,6 +429,8 @@ def create_app(
         from .desktop_session import add_desktop_session_routes
         add_desktop_session_routes(app, session_secret)
     app.state.config = config
+    from .source_health_routes import add_source_health_routes
+    add_source_health_routes(app, require_login=require_login)
     app.state.operations = operations
     operations.activity_root = lambda: app.state.config.data_dir if app.state.config is not None else None
     app.state.desktop_bridge = None

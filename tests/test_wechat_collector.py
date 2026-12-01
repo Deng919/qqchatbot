@@ -34,6 +34,78 @@ def test_collect_preserves_source_identities_and_filters_exact_group(tmp_path):
     with pytest.raises(ValueError):list(collector.collect(1,datetime.now(timezone.utc),datetime.now(timezone.utc)))
 
 
+@pytest.mark.parametrize('display_name,expected', [
+    (' Synthetic remark ', 'Synthetic remark'), ('Synthetic nickname', 'Synthetic nickname'),
+    ('  ', 'wx-member'), (None, 'wx-member')])
+def test_collect_uses_scoped_sender_names_without_changing_identity(tmp_path, display_name, expected):
+    source = source_fixture(tmp_path)
+    collector = WeChatArchiveCollector(source, 'a' * 64)
+    start = datetime(2026,11,20,tzinfo=timezone.utc)
+    end = datetime(2026,11,22,tzinfo=timezone.utc)
+    before = list(collector.collect(-1, start, end))
+    with sqlite3.connect(source.archive_path) as db:
+        # ReceiveAdapter's binding remains the provenance anchor.
+        db.execute('CREATE TABLE archive_binding(id INTEGER PRIMARY KEY,sha256 TEXT)')
+        db.execute('INSERT INTO archive_binding VALUES(1,?)', ('b' * 64,))
+        db.execute('''CREATE TABLE archive_sender_names(group_id TEXT,sender_id TEXT,display_name TEXT,
+            PRIMARY KEY(group_id,sender_id))''')
+        db.executemany('INSERT INTO archive_sender_names VALUES(?,?,?)', [
+            ('one@chatroom', 'wx-member', display_name),
+            ('other@chatroom', 'wx-member', 'Wrong group name'),
+            ('one@chatroom', 'unrelated', 'Unused name')])
+    snapshot = source.archive_path.read_bytes()
+    after = list(collector.collect(-1, start, end))
+    assert source.archive_path.read_bytes() == snapshot
+    assert len(after) == 2
+    assert all(m.content_json['sender_name'] == expected for m in after)
+    assert all(m.sender_qq is None and m.content_json['wechat']['sender_id'] == 'wx-member' for m in after)
+    assert [(m.msg_id, m.raw_digest, m.source_id) for m in after] == [
+        (m.msg_id, m.raw_digest, m.source_id) for m in before]
+
+
+def test_sender_names_from_other_group_never_used(tmp_path):
+    source = source_fixture(tmp_path)
+    with sqlite3.connect(source.archive_path) as db:
+        db.execute('CREATE TABLE archive_sender_names(group_id TEXT,sender_id TEXT,display_name TEXT)')
+        db.execute('INSERT INTO archive_sender_names VALUES(?,?,?)',
+                   ('other@chatroom', 'wx-member', 'Wrong group'))
+    rows = list(WeChatArchiveCollector(source).collect(-1,
+        datetime(2026,11,20,tzinfo=timezone.utc), datetime(2026,11,22,tzinfo=timezone.utc)))
+    assert all(m.content_json['sender_name'] == 'wx-member' for m in rows)
+
+
+def test_recollect_refreshes_existing_digest_sender_names_without_rewriting_message(tmp_path):
+    source = source_fixture(tmp_path)
+    collector = WeChatArchiveCollector(source)
+    start = datetime(2026,11,20,tzinfo=timezone.utc)
+    end = datetime(2026,11,22,tzinfo=timezone.utc)
+    archive = Archive.open(tmp_path / 'digest.sqlite')
+    try:
+        original = list(collector.collect(-1, start, end))
+        assert archive.ingest(original).inserted == 2
+        before = [tuple(row) for row in archive.connection.execute(
+            '''SELECT rowid,msg_id,group_id,sender_qq,timestamp,text,raw_digest,source_id,
+                device_id,collected_at FROM messages ORDER BY msg_id''')]
+        with sqlite3.connect(source.archive_path) as db:
+            db.execute('''CREATE TABLE archive_sender_names(group_id TEXT,sender_id TEXT,display_name TEXT,
+                PRIMARY KEY(group_id,sender_id))''')
+            db.execute('INSERT INTO archive_sender_names VALUES(?,?,?)',
+                       ('one@chatroom', 'wx-member', 'Synthetic nickname'))
+        recollected = list(collector.collect(-1, start, end))
+        result = archive.ingest(recollected)
+        assert result.inserted == 0 and result.skipped == 2
+        assert [tuple(row) for row in archive.connection.execute(
+            '''SELECT rowid,msg_id,group_id,sender_qq,timestamp,text,raw_digest,source_id,
+                device_id,collected_at FROM messages ORDER BY msg_id''')] == before
+        payloads = [json.loads(row[0]) for row in archive.connection.execute(
+            'SELECT content_json FROM messages ORDER BY msg_id')]
+        assert all(payload['sender_name'] == 'Synthetic nickname' for payload in payloads)
+        assert [dict(payload, sender_name='wx-member') for payload in payloads] == [
+            message.content_json for message in sorted(original, key=lambda message:message.msg_id)]
+    finally:
+        archive.close()
+
+
 def test_source_is_readonly_and_missing_path_not_created(tmp_path):
     source=source_fixture(tmp_path)
     before=source.archive_path.read_bytes()
