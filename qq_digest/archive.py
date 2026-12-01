@@ -370,6 +370,8 @@ class Archive:
                     refresh_attachment_metadata(self.connection,message)
                     from .forward_sources import refresh_forward_metadata
                     refresh_forward_metadata(self.connection,message)
+                    from .collector.wechat import refresh_wechat_media_message
+                    refresh_wechat_media_message(self.connection,message)
                     refresh_message_sender(self.connection,message)
         return IngestResult(inserted=inserted, skipped=skipped)
 

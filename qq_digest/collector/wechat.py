@@ -12,6 +12,13 @@ from .base import Collector
 from ..models import NormalizedMessage
 
 
+# Raw media XML describes transport metadata, never the media's visible content.
+_MEDIA = {3: ('image', 'file', '[图片：内容未读取]'),
+          34: ('audio', 'file', '[语音：内容未读取]'),
+          43: ('video', 'file', '[视频：内容未读取]'),
+          47: ('sticker', 'unknown', '[表情：内容未读取]')}
+
+
 class WeChatArchiveCollector(Collector):
     def __init__(self, source, expected_binding=None):
         self.source=source
@@ -65,9 +72,12 @@ class WeChatArchiveCollector(Collector):
                 try:raw=json.loads(row['raw_json'])
                 except (ValueError,TypeError):raw={}
                 raw_type=raw.get('rawlocal_type',0) if isinstance(raw,dict) else 0
-                kind,text=_content(row['content'],raw_type)
+                kind,text=_content(row['content'],raw_type,row['sender_id'])
                 provenance={'group_id':self.source.native_group_id,'sender_id':row['sender_id'],
                             'shard':row['shard'],'local_id':row['local_id'],'server_id':row['server_id']}
+                native_type=raw_type & 0xffffffff if isinstance(raw_type,int) else 0
+                if native_type in _MEDIA and (kind,text)==_MEDIA[native_type][1:]:
+                    provenance['media_type']=_MEDIA[native_type][0]
                 yield NormalizedMessage(msg_id='wx-'+digest,group_id=group_id,sender_qq=None,
                     timestamp=datetime.fromtimestamp(row['create_time'],timezone.utc),message_type=kind,text=text,
                     content_json={'platform':'wechat','wechat':provenance,
@@ -76,8 +86,38 @@ class WeChatArchiveCollector(Collector):
                     device_id='local-wechat-archive',collected_at=datetime.now(timezone.utc))
 
 
-def _content(content,raw_type):
+def _is_media_protocol(content,media_type,sender_id=None):
+    if not isinstance(content,str) or len(content)>2*1024*1024:return False
+    position=content.find('<')
+    if position<0:return False
+    prefix=content[:position].strip()
+    if prefix and (not sender_id or prefix!=str(sender_id)+':'):return False
+    xml=content[position:]
+    if re.search(r'<!\s*(DOCTYPE|ENTITY)',xml,re.I):return False
+    try:root=ET.fromstring(xml)
+    except ET.ParseError:return False
+    tag={'image':'img','audio':'voicemsg','video':'videomsg','sticker':'emoji'}.get(media_type)
+    if not tag or root.tag!='msg' or root.find(tag) is None:return False
+    numeric={'duration','size','hdsize','stillimagetimems','BizType','svrid','createtime','media_expire_at'}
+    opaque={'secHashInfoBase64','signature','platform_signature','md5','fileid','hdmd5','hdfileid','imgdatahash'}
+    visible_attributes={'transcript','caption','text','desc','description','title','label',
+                        'attachedtext','translation','transtext','voicetrans','content'}
+    for node in root.iter():
+        if (node.tail or '').strip():return False
+        if any(key.casefold() in visible_attributes and value.strip() for key,value in node.attrib.items()):return False
+        value=(node.text or '').strip()
+        if not value:continue
+        if node.tag in numeric and re.fullmatch(r'-?[0-9]+',value):continue
+        if node.tag in opaque and re.fullmatch(r'[A-Za-z0-9+/=:_-]+',value):continue
+        return False
+    return True
+
+
+def _content(content,raw_type,sender_id=None):
     content=content if isinstance(content,str) else ''
+    native_type=raw_type & 0xffffffff if isinstance(raw_type,int) else 0
+    if native_type in _MEDIA and _is_media_protocol(content,_MEDIA[native_type][0],sender_id):
+        return _MEDIA[native_type][1:]
     kind={1:'text',49:'unknown',10000:'system'}.get(raw_type & 0xffffffff if isinstance(raw_type,int) else 0,'unknown')
     if isinstance(raw_type,int) and raw_type & 0xffffffff==49 and len(content)<=2*1024*1024:
         if not re.search(r'<!\s*(DOCTYPE|ENTITY)',content,re.I):
@@ -93,6 +133,33 @@ def _content(content,raw_type):
             except (ValueError,ET.ParseError):pass
         return 'unknown','[未解析微信卡片]'
     return kind,content
+
+
+def refresh_wechat_media_message(connection, message):
+    """Repair legacy unknown media only after matching its stored provenance."""
+    payload=message.content_json
+    incoming=payload.get('wechat')
+    if payload.get('platform')!='wechat' or not isinstance(incoming,dict):return
+    media_type=incoming.get('media_type')
+    expected=next((value[1:] for value in _MEDIA.values() if value[0]==media_type),None)
+    if expected is None or (message.message_type,message.text)!=expected:return
+    if not message.source_id.startswith('wechat:'):return
+    row=connection.execute('''SELECT message_type,text,content_json,source_id,raw_digest FROM messages
+        WHERE group_id=? AND msg_id=?''',(message.group_id,message.msg_id)).fetchone()
+    if row is None or row['message_type']!='unknown' or row['source_id']!=message.source_id or row['raw_digest']!=message.raw_digest:return
+    try:stored=json.loads(row['content_json'])
+    except (ValueError,TypeError):return
+    if not isinstance(stored,dict) or stored.get('platform')!='wechat':return
+    original=stored.get('wechat')
+    if not isinstance(original,dict):return
+    if any(key not in original or key not in incoming or original[key]!=incoming[key]
+           for key in ('group_id','sender_id','shard','local_id')):return
+    if original.get('media_type') not in (None,media_type):return
+    if original.get('media_type')==media_type and row['message_type']==message.message_type and row['text']==message.text:return
+    if not _is_media_protocol(row['text'],media_type,original.get('sender_id')):return
+    stored['wechat']={**original,'media_type':media_type}
+    connection.execute('UPDATE messages SET message_type=?,text=?,content_json=? WHERE group_id=? AND msg_id=?',
+        (message.message_type,message.text,json.dumps(stored,ensure_ascii=False),message.group_id,message.msg_id))
 
 
 def bind_wechat_sources(archive, sources, *, strict=True):
