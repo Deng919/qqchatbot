@@ -2024,6 +2024,8 @@ def test_candidate_context_drawer_renders_plain_text_and_fallback(web_client):
     page = client.get("/candidates").text
 
     assert 'class="candidate-source-context"' in page
+    assert "消息引用与上下文" in page
+    assert "(c.message_ids || []).map" not in page
     assert "body.textContent = item.text" in page
     assert "item.is_cited" in page
     assert "c.missing_source_count" in page

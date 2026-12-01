@@ -31,11 +31,12 @@ def test_invalid_selection_is_rejected(kwargs):
         normalize(**kwargs)
 
 
-def test_report_selection_shares_unique_cap_and_keeps_positive_ids():
+def test_report_selection_shares_unique_cap_and_accepts_signed_group_ids():
     from qq_digest.report_selection import selected_report_groups
     assert selected_report_groups(group_ids=[11] * 101 + [33]) == (11, 33)
+    assert selected_report_groups(group_ids=[-1, 11, -1]) == (-1, 11)
     assert selected_report_groups() == ()
-    for scope in ({'group_id': 0}, {'group_ids': [-1]}, {'group_ids': []},
+    for scope in ({'group_id': 0}, {'group_ids': [11, 0]}, {'group_ids': []},
                   {'group_id': 11, 'group_ids': [33]}):
         with pytest.raises(ValueError):
             selected_report_groups(**scope)

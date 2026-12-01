@@ -71,6 +71,25 @@ def login(client):
     client.post("/login", data={"password": "password123"})
 
 
+def test_wechat_group_filters_points_and_reports_without_widening_scope(reading_client, tmp_path):
+    client, archive, _ = reading_client
+    archive.upsert_groups([GroupConfig(group_id=-1, name="微信测试群")])
+    wechat_report, _ = add_report(archive, tmp_path, group_id=-1)
+    qq_report, _ = add_report(archive, tmp_path)
+    login(client)
+
+    def report_ids(path, field, scope):
+        response = client.get(path + "?date_from=2026-09-29&date_to=2026-09-29&" + scope)
+        assert response.status_code == 200, response.text
+        return {row["report_id"] for row in response.json()[field]}
+
+    for path, field in (("/api/summary-reading", "items"), ("/api/reports", "reports")):
+        assert report_ids(path, field, "group_id=-1") == {wechat_report}
+        assert report_ids(path, field, "group_ids=-1&group_ids=11") == {wechat_report, qq_report}
+        assert report_ids(path, field, "group_id=-2") == set()
+        assert client.get(path + "?group_id=0").status_code == 422
+
+
 def test_reading_endpoints_require_login(reading_client):
     client, _, _ = reading_client
     assert client.get("/api/summary-reading").status_code == 401

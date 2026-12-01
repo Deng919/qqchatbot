@@ -41,7 +41,7 @@
     <div class="field"><label for="edit-excerpt">引用片段</label><textarea class="input" id="edit-excerpt" maxlength="4000" rows="2"></textarea></div>
     <div class="candidate-edit-actions"><button class="btn btn-primary" type="submit">保存修改</button><button class="btn" type="button" onclick="cancelCandidateEdit()">取消</button></div>
   </form>
-  <section id="candidate-source-context" class="candidate-source-context" aria-label="原文与上下文"></section>
+  <section id="candidate-source-context" class="candidate-source-context" aria-labelledby="candidate-source-heading"></section>
 </aside>
 <script>
   var candidateStatusLabels={pending:'待审核',later:'稍后处理',confirmed:'已入库',ignored:'已忽略'};
@@ -57,7 +57,7 @@
   function renderCandidateContext(c) {
     var host = document.getElementById('candidate-source-context');
     host.textContent = '';
-    var title = document.createElement('h3'); title.textContent = '原文与上下文'; host.appendChild(title);
+    var title = document.createElement('h3'); title.id = 'candidate-source-heading'; title.textContent = '消息引用与上下文'; host.appendChild(title);
     var rows = c.source_context || [];
     rows.forEach(function(item) {
       var row = document.createElement('div'); row.className = 'source-context-row' + (item.is_cited ? ' is-cited' : '');
@@ -88,7 +88,6 @@
     return api('GET', '/api/candidates/' + id).then(function(c) {
       if (token !== candidateViewToken) return;
       currentCandidate = c;
-      var messages = (c.message_ids || []).map(function(v) { return '<code>' + escapeHtml(v) + '</code>'; }).join(' ');
       var rows = [
         ['标题', c.title], ['状态', candidateStatusLabels[c.status] || c.status],
         ['类型', candidateTypeLabels[c.candidate_type] || c.candidate_type],
@@ -97,7 +96,7 @@
       ];
       document.getElementById('candidate-detail-content').innerHTML = rows.filter(function(r) { return r[1]; }).map(function(r) {
         return '<div class="detail-row"><div class="detail-label">' + escapeHtml(r[0]) + '</div><div>' + escapeHtml(r[1]) + '</div></div>';
-      }).join('') + '<div class="detail-row"><div class="detail-label">消息引用</div><div>' + messages + '</div></div>';
+      }).join('');
       document.getElementById('candidate-edit-form').hidden = true;
       document.getElementById('candidate-detail-content').hidden = false;
       document.getElementById('candidate-detail-actions').hidden = false;
