@@ -159,7 +159,7 @@ class CatchupService:
                         group_id=report["group_id"],
                         start_date=report["start_date"],
                         end_date=report["report_date"],
-                        timezone_name=self.timezone_name,
+                        timezone_name=self.timezone_name, include_speakers=True,
                     )
                     if evidence is None:
                         raise ValueError("report evidence unavailable")
@@ -193,6 +193,7 @@ class CatchupService:
                     "date_label": report['report_date'] if report['start_date']==report['report_date'] else f"{report['start_date']} 至 {report['report_date']}",
                     "section": item["section"],
                     "text": item["text"],
+                    "display_text": item.get("display_text", item["text"]),
                     "source_ids": source_ids,
                     "status": item["status"],
                     "report_id": report["report_id"],
@@ -223,7 +224,7 @@ class CatchupService:
             for item in items:
                 group=groups.setdefault(item['group_id'],{'group_id':item['group_id'],'group_name':item['group_name'],'total':0,'unread':0,'latest_date':item['report_date'],'preview':[],'reports':set()})
                 group['total']+=1;group['unread']+=int(not item['read']);group['reports'].add((item['report_kind'],item['report_id']))
-                if len(group['preview'])<3:group['preview'].append(item['text'])
+                if len(group['preview'])<3:group['preview'].append(item['display_text'])
             items=[{key:value for key,value in group.items() if key!='reports'}|{'report_count':len(group['reports'])} for group in groups.values()]
         total = len(items)
         return {

@@ -5,7 +5,7 @@
   var inboxReadSaves=new Map();
   function inboxN(id){return document.getElementById(id);}
   function inboxMobile(){return window.matchMedia('(max-width: 900px)').matches;}
-  function inboxTextParts(item){var text=summaryCleanText(item.text),match=text.match(/^([^\n：。！？]{1,48})[：。！？\n]/);return {title:match?match[1]:text.slice(0,48),body:match?text.slice(match[0].length)||text:text};}
+  function inboxTextParts(item){var text=summaryCleanText(item.display_text||item.text),match=text.match(/^([^\n：。！？]{1,48})[：。！？\n]/);return {title:match?match[1]:text.slice(0,48),body:match?text.slice(match[0].length)||text:text};}
   function inboxApplyView(){
     var dashboard=inboxDashboardActive&&summaryView==='points',dashboardDetail=dashboard&&(summaryDetailActive||inboxMobileOpen);
     if(inboxDashboardMotion&&(dashboardDetail||summaryView!=='points'))inboxDashboardMotion.pause();
@@ -101,7 +101,7 @@
         day.sections.set(section, list);
       }
       var li = summaryNode('li', item.read ? '' : 'is-unread');
-      var button = summaryButton(summaryCleanText(item.text), function() {
+      var button = summaryButton(summaryCleanText(item.display_text||item.text), function() {
         inboxSelectPoint(item.key, true);
       }, 'inbox-report-point');
       button.dataset.key = item.key;

@@ -37,7 +37,7 @@ from ..message_context import message_context
 from ..report_qa import (
     NoReportEvidence, ReportNotFound, answer_report_question, load_report_evidence,
 )
-from ..report_sources import load_verified_report_sources
+from ..report_sources import load_verified_report_sources, quote_report_markdown
 from ..report_previews import load_report_preview
 from ..report_revisions import ReportRevisionService, RevisionConflict
 from .. import application_runner
@@ -1439,10 +1439,14 @@ def create_app(
         evidence_items = load_verified_report_sources(
             ar.connection, revision_payload, group_id=row["group_id"],
             start_date=start_date, end_date=end_date,
-            timezone_name=cfg.summary.timezone if cfg else "Asia/Shanghai",
+            timezone_name=cfg.summary.timezone if cfg else "Asia/Shanghai", include_speakers=True,
         )
+        display_markdown = quote_report_markdown(markdown, evidence_items or [])
+        for item in evidence_items or []:
+            item.pop("source_speakers")
         return {
             "markdown": markdown,
+            "display_markdown": display_markdown,
             "current_version": current_version,
             "report_kind": report_kind,
             "group_name": group["name"] if group else str(row["group_id"]),

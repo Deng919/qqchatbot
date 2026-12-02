@@ -6,7 +6,7 @@
 
 在现有“群聊”页选择带“微信”标记的群，通过“查看消息”“查看摘要”“更新消息”使用同一套整理界面。查找、原消息上下文、摘要生成、资料候选审核、收藏和手动 MyCortex 保存共用原流程。MyCortex 自动保存默认关闭，只有用户明确打开后才按其既有规则运行。
 
-本机新版桌面程序为 `D:\Apps\QQDigestDesktop-2026-12-02-ReadingDPI-Release\QQDigestDesktop.exe`，桌面 `D:\Desktop\QQ Digest.lnk` 指向该程序。配置和归档仍在原项目本机目录。
+本机新版桌面程序为 `D:\Apps\QQDigestDesktop-2026-12-02-SpeakerQuotes-Release\QQDigestDesktop.exe`，桌面 `D:\Desktop\QQ Digest.lnk` 指向该程序。配置和归档仍在原项目本机目录。
 
 摘要仪表盘和「按群阅读」支持按微信内部群 ID 筛选，也支持 QQ 与微信混选。打开微信群要点后，刷新页面可恢复当前要点。
 

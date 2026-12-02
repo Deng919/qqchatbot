@@ -137,7 +137,7 @@
       data.items.forEach(function(item){
         var card=summaryNode('article','summary-item'+(item.read?' is-read':''));card.dataset.key=item.key;
         var meta=summaryNode('div','summary-item-meta');meta.appendChild(summaryNode('strong','',item.group_name));meta.appendChild(summaryNode('span','',item.date_label||item.report_date));meta.appendChild(summaryNode('span','badge badge-dim',item.section));meta.appendChild(summaryNode('span','badge '+(item.read?'badge-dim':'badge-blue'),item.read?'已读':'未读'));card.appendChild(meta);
-        var cleanText=summaryCleanText(item.text),split=cleanText.match(/^([^\n：。！？]{1,48})[：。！？\n]/),title=split?split[1]:cleanText.slice(0,48),body=split?cleanText.slice(split[0].length):cleanText;
+        var cleanText=summaryCleanText(item.display_text||item.text),split=cleanText.match(/^([^\n：。！？]{1,48})[：。！？\n]/),title=split?split[1]:cleanText.slice(0,48),body=split?cleanText.slice(split[0].length):cleanText;
         card.appendChild(summaryNode('h2','',title));var text=summaryNode('p','summary-item-body',body||cleanText);var long=cleanText.length>160||cleanText.split('\n').length>4;
         if(!singleGroup&&long&&!summaryExpanded[item.key])text.classList.add('is-collapsed');if(body||!split)card.appendChild(text);
         if(!singleGroup&&long){var expand=summaryButton(summaryExpanded[item.key]?'收起':'展开全文',function(){var open=!summaryExpanded[item.key];summaryExpanded[item.key]=open;text.classList.toggle('is-collapsed',!open);expand.textContent=open?'收起':'展开全文';summarySave();});expand.setAttribute('aria-expanded',String(!!summaryExpanded[item.key]));expand.addEventListener('click',function(){expand.setAttribute('aria-expanded',String(!!summaryExpanded[item.key]));});card.appendChild(expand);}

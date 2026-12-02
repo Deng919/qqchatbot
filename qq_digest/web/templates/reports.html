@@ -325,7 +325,7 @@
     api('GET', '/api/reports/' + kind + '/' + Number(reportId)).then(function(d) {
       if (selectionToken !== reportSelectionToken || window.workspaceHistoryRestoring) return;
       qaReport = {kind: kind, id: Number(reportId), current_version:d.current_version, group_id:d.group_id, group_name: d.group_name, start: d.window_start_date, end: d.window_end_date};
-      document.getElementById('report-detail').hidden = false; document.getElementById('report-layout').classList.add('has-detail'); summaryRenderMarkdown(d.markdown);
+      document.getElementById('report-detail').hidden = false; document.getElementById('report-layout').classList.add('has-detail'); summaryRenderMarkdown(d.display_markdown||d.markdown);
       summaryEnterDetail(d,kind,Number(reportId));
       renderReportEvidence(d);
       renderReportCompleteness(d.completeness);
@@ -373,7 +373,7 @@
     data.evidence_items.forEach(function(item) {
       var card = document.createElement('article'); card.className = 'report-evidence-item';
       var label = document.createElement('div'); label.className = 'report-evidence-label'; label.textContent = item.section; card.appendChild(label);
-      var content = document.createElement('div'); content.className = 'report-evidence-text'; content.textContent = item.text; card.appendChild(content);
+      var content = document.createElement('div'); content.className = 'report-evidence-text'; content.textContent = item.display_text || item.text; card.appendChild(content);
       var actions = document.createElement('div'); actions.className = 'report-evidence-actions';
       if (item.status === 'unverified') {
         var warning = document.createElement('span'); warning.className = 'badge badge-orange'; warning.textContent = '待核实 · 无有效关联消息'; actions.appendChild(warning);

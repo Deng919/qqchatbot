@@ -333,3 +333,38 @@ def test_daily_generation_returns_actual_window_date(
     assert result["succeeded_groups"] == [11]
     assert result["reports"] == 1
     assert pipeline_times == [started]
+
+
+def test_report_speaker_quotes_use_verified_sources_without_rewriting_report(reading_client, tmp_path):
+    from qq_digest.catchup import report_item_key
+    from qq_digest.models import NormalizedMessage
+
+    client, archive, config = reading_client
+    stamp = datetime(2026, 9, 29, 12, tzinfo=ZoneInfo(config.summary.timezone))
+    for group_id, msg_id, name in (
+        (11, "a", "研发小林"), (11, "b", "接口"), (22, "c", "隔壁小林"),
+    ):
+        archive.ingest([NormalizedMessage(
+            group_id=group_id, msg_id=msg_id, timestamp=stamp, collected_at=stamp,
+            text="用于验证的合成消息", content_json={"sender_name": name},
+        )])
+    text = "研发小林建议先测试，接口说明已更新。隔壁小林说过。已有「研发小林」；https://example.com/研发小林建议"
+    markdown = f"## 重要结论\n- {text} 〔原消息：a、b、c〕\n"
+    report_id, path = add_report(archive, tmp_path, payload={
+        "evidence_version": 1, "conclusions": [{"text": text, "message_ids": ["a", "b", "c"]}],
+        "tasks": [{"owner": "研发小林", "description": "复查接口", "message_ids": ["a"]}],
+    })
+    path.with_suffix(".md").write_text(markdown, encoding="utf-8")
+    login(client)
+    points = client.get("/api/summary-reading?group_id=11&all_dates=true").json()["items"]
+    point, task = points
+    expected = text.replace("研发小林建议先测试", "「研发小林」建议先测试", 1)
+    assert point["display_text"] == expected
+    assert task["display_text"] == "「研发小林」：复查接口"
+    assert point["text"] == text
+    assert point["source_ids"] == ["a", "b"]
+    assert point["key"] == report_item_key("daily", report_id, "重要结论", text, ["a", "b"], 0)
+    detail = client.get(f"/api/reports/daily/{report_id}").json()
+    assert detail["markdown"] == markdown
+    assert detail["display_markdown"] == markdown.replace(text, expected)
+    assert path.with_suffix(".md").read_text(encoding="utf-8") == markdown
