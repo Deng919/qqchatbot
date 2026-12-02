@@ -80,7 +80,7 @@
     result.textContent=message+(failures.length?'\n'+failures.join('\n'):'');result.hidden=false;
     var keys=data.created_reports.concat(data.reused_reports).map(function(report){return report.report_key;}),readable=keys.length&&keys.every(function(key){return /^(daily|range):[1-9][0-9]*$/.test(key||'');});
     if(readable)result.appendChild(summaryButton('阅读本次摘要',function(){summaryReadRangeResults(start,end,groupIds,keys);},'btn btn-sm'));
-    summaryShowResult(message+(failures.length?'\n'+failures.join('\n'):'')+(!readable?'\n本次没有可阅读的摘要。':''),data.status==='partial_success'?'failed':'success',readable?function(){summaryReadRangeResults(start,end,groupIds,keys);}:null);
+    summaryShowResult(message+(failures.length?'\n'+failures.join('\n'):'')+(!readable?'\n本次没有可阅读的摘要。':''),data.status==='success'?'success':'failed',readable?function(){summaryReadRangeResults(start,end,groupIds,keys);}:null);
     if(failures.length||!readable)generationNextSteps(groupIds,scope);loadReports();
   }
   function submitRangeSummary(event) {
@@ -91,16 +91,75 @@
     if(!rangePreviewData||!rangePreviewData.total_messages||rangePreviewKey!==rangeScopeKey()){document.getElementById('range-preview-status').textContent='请先确认所选范围有本地消息，再开始生成。';return;}
     var scope={group_ids:groupIds,start_date:start,end_date:end},identifier=summaryNewGenerationId();
     if(!beginSummaryGeneration('正在生成 '+groupIds.length+' 个群的摘要：'+start+' 至 '+end+'。',identifier,scope))return;
-    setRangeBusy(true); document.getElementById('range-result').hidden = true;
-    api('POST','/api/summaries',Object.assign({generation_id:identifier},scope)).then(function(data){
-      if(identifier!==summaryProgressId)return;
+    setRangeBusy(true);
+    sendSummaryGeneration(scope,identifier);
+  }
+  function showSummaryWaiting(scope,identifier,reason) {
+    summaryGenerationWaiting=true;
+    clearTimeout(summaryProgressTimer);
+    document.getElementById('summary-generation-progress').hidden=true;
+    document.getElementById('range-generation-progress').hidden=true;
+    var message=reason+'。已保留 '+scope.group_ids.length+' 个群，'+scope.start_date+' 至 '+scope.end_date+'。本次尚未开始，保留此页，空闲后自动重试。';
+    summaryShowResult(message,'running');
+    var result=document.getElementById('range-result');
+    result.textContent=message;
+    result.hidden=false;
+    function cancelWaiting() {
+      if(!summaryGenerationWaiting||identifier!==summaryProgressId)return;
+      summaryProgressFinished=identifier;
+      endSummaryGeneration();
+      var cancelled='已取消等待。原范围已保留，可在生成面板重新提交。';
+      summaryShowResult(cancelled,'success');
+      result.textContent=cancelled;
+    }
+    [document.getElementById('summary-run-actions'),result].forEach(function(host) {
+      host.appendChild(summaryButton('取消等待',cancelWaiting,'btn btn-sm'));
+    });
+    summaryProgressTimer=setTimeout(function(){
+      if(identifier!==summaryProgressId||!summaryGenerationWaiting)return;
+      summaryGenerationWaiting=false;
+      summaryShowResult('正在重新提交原来的摘要范围…','running');
+      summaryDrawProgress({status:'running',stage:'preparing',completed:0,total:scope.group_ids.length,
+        counts:{created:0,reused:0,skipped:0,failed:0},elapsed_seconds:0});
+      summaryProgressTimer=setTimeout(function(){summaryPollProgress(identifier);},1000);
+      sendSummaryGeneration(scope,identifier);
+    },10000);
+  }
+  function sendSummaryGeneration(scope,identifier) {
+    summarySubmissionPending=true;
+    summaryGenerationStarted=Date.now();
+    document.getElementById('range-result').hidden=true;
+    api('POST','/api/summaries',Object.assign({generation_id:identifier},scope),{silentConflict:true}).then(function(data){
+      if(identifier!==summaryProgressId||summaryProgressFinished===identifier)return;
+      summarySubmissionPending=false;
       var counts={created:data.created_reports.length,reused:data.reused_reports.length,skipped:data.skipped_groups.length,failed:data.failed_groups.length};
-      summaryProgressConnection('');summaryDrawProgress({status:data.status,stage:'finished',completed:counts.created+counts.reused+counts.skipped+counts.failed,total:groupIds.length,counts:counts,elapsed_seconds:Math.floor((Date.now()-summaryGenerationStarted)/1000)});
+      summaryProgressConnection('');summaryDrawProgress({status:data.status,stage:'finished',completed:counts.created+counts.reused+counts.skipped+counts.failed,total:scope.group_ids.length,counts:counts,elapsed_seconds:Math.floor((Date.now()-summaryGenerationStarted)/1000)});
       summaryFinishProgress(identifier,data,scope);
     }).catch(function(error){
       if(identifier!==summaryProgressId||summaryProgressFinished===identifier)return;
-      if(error.status){summaryProgressConnection('提交失败：'+error.message);summaryFinishProgress(identifier,null,scope,error.message);}
-      else {summaryProgressConnection('连接中断，正在查询后台进度；请勿重复提交。');summaryPollProgress(identifier);}
+      summarySubmissionPending=false;
+      var code=error.detail&&error.detail.code;
+      if(error.status===409&&code==='summary_busy'){
+        showSummaryWaiting(scope,identifier,error.message);
+      }else if(error.status===409&&code==='summary_exists'){
+        summaryPollProgress(identifier);
+      }else if(error.status>=400&&error.status<500&&code!=='summary_failed'){
+        summaryProgressFinished=identifier;
+        endSummaryGeneration();
+        document.getElementById('summary-generation-progress').hidden=true;
+        document.getElementById('range-generation-progress').hidden=true;
+        var message='未开始生成。'+error.message+'。原范围已保留，可在生成面板重新提交。';
+        summaryShowResult(message,'failed');
+        var result=document.getElementById('range-result');
+        result.textContent=message;
+        result.hidden=false;
+      }else if(error.status){
+        summaryProgressConnection(error.message);
+        summaryFinishProgress(identifier,null,scope,error.message);
+      }else {
+        summaryProgressConnection('连接中断，正在查询后台进度；请勿重复提交。');
+        summaryPollProgress(identifier);
+      }
     });
   }
 </script>

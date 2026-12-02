@@ -69,6 +69,20 @@ def test_generation_progress_visible_during_ai_and_recovers_result(reading_clien
     assert ai.calls == [11]
 
 
+def test_busy_daily_rejects_a_new_submission_before_creating_progress(reading_client):
+    client, _, _ = reading_client
+    login(client)
+    generation_id = str(uuid4())
+    payload = dict(group_ids=[11], start_date='2026-09-02', end_date='2026-09-02', generation_id=generation_id)
+    with client.app.state.operations.claim('daily'):
+        response = client.post('/api/summaries', json=payload)
+        assert response.status_code == 409
+        assert response.json()['detail'] == {
+            'code': 'summary_busy', 'message': '自动日报正在运行', 'active': ['daily'],
+        }
+    assert client.get('/api/summaries/progress').json()['generation'] is None
+
+
 def test_progress_counts_partial_failure_and_does_not_fake_completion():
     from qq_digest.summary_progress import SummaryProgress
     store = SummaryProgress()

@@ -81,6 +81,6 @@ const base={generation_id:'abc',scope:{group_ids:[11,22,33,44,55,66,77,88,99],st
   summaryDrawProgress(base);const missing=summaryPollProgress('missing');requests.at(-1).reject(Object.assign(new Error('已不存在'),{status:404}));await missing;
   assert.equal(summaryGenerationBusy,false);
   assert.equal(node('summary-progress-bar').value,2,'interrupted job preserves actual completed count');
-  assert.match(node('summary-progress-stage').textContent,/中断/);
+  assert.match(node('summary-progress-stage').textContent,/后台进度找不到/);
   console.log('Real group progress, refresh, non-overlapping polls, reconnect and partial completion verified');
 })().catch(e=>{console.error(e);process.exitCode=1;});

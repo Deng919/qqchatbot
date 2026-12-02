@@ -11,7 +11,19 @@ from pydantic import BaseModel, Field
 from ..manual_summary import ManualSummaryRequest
 from ..summary_generation import preview_summary
 from ..summary_progress import SummaryProgress, ProgressExists
-from .operations import OperationBusy
+from ..operations import OperationBlocked, OperationBusy
+
+
+_BUSY_REASONS = {
+    'daily': '自动日报正在运行',
+    'manual_summary': '已有手动摘要正在生成',
+    'sync': '正在同步群消息',
+    'refresh': '正在刷新消息数据库',
+    'collect': '正在采集群消息',
+    'history_inspection': '正在检查历史记录',
+    'backup': '正在备份归档',
+    'external': '另一个 QQ Digest 实例或后台任务正在使用同一份归档',
+}
 
 
 class PreviewPayload(BaseModel):
@@ -53,38 +65,50 @@ def add_summary_generation_routes(app, *, archive, config, require_login, run_su
         if config is None:
             raise HTTPException(400,detail='未加载配置，无法生成摘要')
         try:
-            ManualSummaryRequest(payload.group_ids,payload.start_date,payload.end_date)
-            claim = operations.claim('manual_summary')
-            claim.__enter__()
-            identifier = str(payload.generation_id or uuid4())
-            try:
-                progress.start(identifier, payload.model_dump(mode='json', exclude={'generation_id'}))
-            except BaseException:
-                claim.__exit__(None, None, None)
-                raise
-
-            async def worker():
-                try:
-                    result = await guarded_to_thread(
-                        run_summary, config, payload, single_day_as_daily=True,
-                        on_progress=lambda **event: progress.update(identifier, **event),
-                    )
-                    progress.finish(identifier, result=result)
-                    return result
-                except Exception:
-                    progress.finish(identifier, error='生成中断，请查看运行记录并检查 AI 连接')
-                    raise
-                finally:
-                    # The worker owns the lock, independent of request cancellations.
-                    claim.__exit__(None, None, None)
-
-            task = asyncio.create_task(worker())
-            workers.add(task)
-            task.add_done_callback(worker_done)
-            return await asyncio.shield(task)
-        except OperationBusy as exc:
-            raise HTTPException(409,detail={'message':'已有摘要或消息更新任务在运行','active':exc.active}) from exc
-        except ProgressExists as exc:
-            raise HTTPException(409, detail=str(exc)) from exc
+            ManualSummaryRequest(payload.group_ids, payload.start_date, payload.end_date)
         except ValueError as exc:
-            raise HTTPException(422,detail=str(exc)) from exc
+            raise HTTPException(422, detail=str(exc)) from exc
+
+        claim = operations.claim('manual_summary')
+        try:
+            claim.__enter__()
+        except OperationBlocked as exc:
+            raise HTTPException(409, detail=str(exc)) from exc
+        except OperationBusy as exc:
+            reasons = [_BUSY_REASONS.get(kind, '归档维护任务正在运行') for kind in exc.active]
+            raise HTTPException(409, detail={
+                'code': 'summary_busy', 'message': '、'.join(dict.fromkeys(reasons)),
+                'active': exc.active,
+            }) from exc
+
+        identifier = str(payload.generation_id or uuid4())
+        try:
+            progress.start(identifier, payload.model_dump(mode='json', exclude={'generation_id'}))
+        except BaseException as exc:
+            claim.__exit__(None, None, None)
+            if isinstance(exc, ProgressExists):
+                raise HTTPException(409, detail={'code': 'summary_exists', 'message': str(exc)}) from exc
+            raise
+
+        async def worker():
+            try:
+                result = await guarded_to_thread(
+                    run_summary, config, payload, single_day_as_daily=True,
+                    on_progress=lambda **event: progress.update(identifier, **event),
+                )
+                progress.finish(identifier, result=result)
+                return result
+            except ValueError as exc:
+                progress.finish(identifier, error=str(exc))
+                raise HTTPException(422, detail={'code': 'summary_failed', 'message': str(exc)}) from exc
+            except Exception:
+                progress.finish(identifier, error='任务处理失败，请查看运行记录。已生成的摘要可以继续阅读。')
+                raise
+            finally:
+                # The worker owns the lock, independent of request cancellations.
+                claim.__exit__(None, None, None)
+
+        task = asyncio.create_task(worker())
+        workers.add(task)
+        task.add_done_callback(worker_done)
+        return await asyncio.shield(task)

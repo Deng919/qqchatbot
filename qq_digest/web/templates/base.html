@@ -488,7 +488,7 @@
                 if (detail && typeof detail === 'object') {
                   detail = data.detail.message;
                 }
-                var error=new Error(detail || ('请求失败（' + response.status + '）'));error.status=response.status;if(response.status===409&&!options.retryBusy)toast(error.message,'error');throw error;
+                var error=new Error(detail || ('请求失败（' + response.status + '）'));error.status=response.status;error.detail=data.detail;if(response.status===409&&!options.retryBusy&&!options.silentConflict)toast(error.message,'error');throw error;
               }
               if(window.qqDesktopPage&&method!=='GET')window.qqDesktopPage.changed(url,data);
               return data;

@@ -1,5 +1,6 @@
 <script>
   var summaryProgressId=null,summaryProgressScope=null,summaryProgressTimer=null,summaryProgressPolling=null,summaryProgressFinished=null,summaryProgressSnapshot=null,summaryRestoreToken=0;
+  var summarySubmissionPending=false,summaryGenerationWaiting=false;
   function summaryAnimateMeter(prefix,data){
     var meter=document.getElementById(prefix+'-progress-meter'),ring=document.getElementById(prefix+'-progress-ring'),label=document.getElementById(prefix+'-progress-percent');if(!meter||!ring||!label)return;
     var target=data.total>0?Math.max(0,Math.min(100,data.completed/data.total*100)):0;meter.dataset.status=data.status;
@@ -16,7 +17,7 @@
   function summaryDrawProgress(data){
     summaryProgressSnapshot=data;
     var counts=data.counts,stage={preparing:'准备生成',scanning:'检查本地消息',summary:'AI 正在生成摘要',publication:'保存摘要',created:'已生成',reused:'已复用已有摘要',skipped:'无消息，已跳过',failed:'处理失败，继续下一个群'}[data.stage]||'正在处理';
-    if(data.status!=='running')stage=data.status==='success'?'生成完成':data.status==='partial_success'?'处理结束，部分失败':'生成已中断';
+    if(data.status!=='running')stage=data.status==='success'?'生成完成':data.status==='partial_success'?'处理结束，部分失败':data.stage==='missing'?'后台进度找不到':'生成失败';
     else if(data.current_group)stage=data.current_group.group_name+' · '+stage;
     ['summary','range'].forEach(function(prefix){
       document.getElementById(prefix==='summary'?'summary-generation-progress':'range-generation-progress').hidden=false;
@@ -35,28 +36,28 @@
     summaryDrawProgress({status:'running',stage:'preparing',completed:0,total:scope.group_ids.length,counts:{created:0,reused:0,skipped:0,failed:0},elapsed_seconds:0});
     summaryProgressTimer=setTimeout(function(){summaryPollProgress(identifier);},1000);return true;
   }
-  function endSummaryGeneration(){summaryGenerationBusy=false;clearTimeout(summaryProgressTimer);setRangeBusy(false);updateGenerationControls();}
-  function summaryFinishProgress(identifier,result,scope,error){
+  function endSummaryGeneration(){summaryGenerationBusy=false;clearTimeout(summaryProgressTimer);summarySubmissionPending=false;summaryGenerationWaiting=false;setRangeBusy(false);updateGenerationControls();}
+  function summaryFinishProgress(identifier,result,scope,error,stage){
     if(identifier!==summaryProgressId||summaryProgressFinished===identifier)return;
     summaryProgressFinished=identifier;endSummaryGeneration();
     if(result)renderSummaryOutcome(result,scope);
-    else {if(summaryProgressSnapshot)summaryDrawProgress(Object.assign({},summaryProgressSnapshot,{status:'failed',stage:'finished'}));summaryShowResult(error||'生成已中断，请检查运行记录。','failed');document.getElementById('range-result').textContent=error||'生成已中断';document.getElementById('range-result').hidden=false;generationNextSteps(scope.group_ids,scope);}
+    else {if(summaryProgressSnapshot)summaryDrawProgress(Object.assign({},summaryProgressSnapshot,{status:'failed',stage:stage||'finished'}));summaryShowResult(error||'生成失败，请查看运行记录。','failed');document.getElementById('range-result').textContent=error||'生成失败';document.getElementById('range-result').hidden=false;generationNextSteps(scope.group_ids,scope);}
   }
   function summaryPollProgress(identifier){
-    if(identifier!==summaryProgressId||summaryProgressFinished===identifier||summaryProgressPolling===identifier)return Promise.resolve();
+    if(identifier!==summaryProgressId||summaryProgressFinished===identifier||summaryGenerationWaiting||summaryProgressPolling===identifier)return Promise.resolve();
     summaryProgressPolling=identifier;var authPaused=false;
     return api('GET','/api/summaries/progress?'+new URLSearchParams({generation_id:identifier})).then(function(data){
-      if(identifier!==summaryProgressId||summaryProgressFinished===identifier)return;
+      if(identifier!==summaryProgressId||summaryProgressFinished===identifier||summaryGenerationWaiting)return;
       summaryProgressConnection('');summaryDrawProgress(data.generation);
       if(data.generation.status!=='running')summaryFinishProgress(identifier,data.generation.result,data.generation.scope,data.generation.error);
     }).catch(function(error){
-      if(identifier!==summaryProgressId||summaryProgressFinished===identifier)return;
+      if(identifier!==summaryProgressId||summaryProgressFinished===identifier||summaryGenerationWaiting)return;
       if(error.status===401){authPaused=true;summaryProgressConnection('登录已过期，进度查询已暂停；任务可能仍在运行，重新登录后继续查询。');}
-      else if(error.status===404){summaryProgressConnection('本次进度已不存在，程序可能已重启。');summaryFinishProgress(identifier,null,summaryProgressScope,error.message);}
-      else summaryProgressConnection('连接中断，正在重连。任务可能仍在运行。');
+      else if(error.status===404&&!summarySubmissionPending){summaryProgressConnection('本次进度已不存在，程序可能已重启。');summaryFinishProgress(identifier,null,summaryProgressScope,error.message,'missing');}
+      else if(error.status!==404)summaryProgressConnection('连接中断，正在重连。任务可能仍在运行。');
     }).finally(function(){
       if(summaryProgressPolling===identifier)summaryProgressPolling=null;
-      if(identifier===summaryProgressId&&summaryGenerationBusy&&!authPaused){clearTimeout(summaryProgressTimer);summaryProgressTimer=setTimeout(function(){summaryPollProgress(identifier);},1000);}
+      if(identifier===summaryProgressId&&summaryGenerationBusy&&!summaryGenerationWaiting&&!authPaused){clearTimeout(summaryProgressTimer);summaryProgressTimer=setTimeout(function(){summaryPollProgress(identifier);},1000);}
     });
   }
   function summaryRestoreGeneration(){

@@ -4,7 +4,7 @@ const apiCode=base.slice(base.indexOf('        function api('),base.indexOf('   
 const settle=()=>new Promise(setImmediate);
 async function exercise(statuses,options){
  let calls=0,toasts=0,login=0,handoffs=0,delays=0;
- const scope={Promise,Error,Array,JSON,SessionLogin:{open(){login++;}},showStorageHandoff(){handoffs++;},toast(){toasts++;},setTimeout(fn){delays++;fn();},fetch(){let status=statuses[Math.min(calls++,statuses.length-1)];return Promise.resolve({status:status.code,ok:status.code===200,json:()=>Promise.resolve(status.body||{detail:'busy'})});}};
+ const scope={Promise,Error,Array,JSON,window:{},SessionLogin:{open(){login++;}},showStorageHandoff(){handoffs++;},toast(){toasts++;},setTimeout(fn){delays++;fn();},fetch(){let status=statuses[Math.min(calls++,statuses.length-1)];return Promise.resolve({status:status.code,ok:status.code===200,json:()=>Promise.resolve(status.body||{detail:'busy'})});}};
  vm.createContext(scope);vm.runInContext(apiCode,scope);
  let error;try{await scope.api('POST','/api/summary-reading/visit',{},options);}catch(value){error=value;}
  return {calls,toasts,login,handoffs,delays,error};
@@ -21,6 +21,8 @@ function reader(){
  let result=await exercise([{code:409},{code:409},{code:200}],{retryBusy:true});
  assert.equal(result.calls,3,'startup visit retries maintenance admission');assert.equal(result.toasts,0);assert.equal(result.error,undefined);
  result=await exercise([{code:409}],{});assert.equal(result.calls,1);assert.equal(result.toasts,1,'ordinary write conflicts still notify');
+ result=await exercise([{code:409,body:{detail:{code:'summary_busy',message:'scheduled report'}}}],{silentConflict:true});
+ assert.equal(result.calls,1);assert.equal(result.toasts,0);assert.equal(result.error.detail.code,'summary_busy');
  result=await exercise([{code:409,body:{detail:'restart',restart_required:true}}],{retryBusy:true});assert.equal(result.calls,1);assert.equal(result.handoffs,1);assert.equal(result.error.status,409);
  result=await exercise([{code:401}],{retryBusy:true});assert.equal(result.calls,1);assert.equal(result.login,1);
  result=await exercise([{code:500}],{retryBusy:true});assert.equal(result.calls,1);assert.equal(result.error.status,500);
