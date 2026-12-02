@@ -447,6 +447,10 @@
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         }
+        function formatMessageSender(item) {
+          var name = String(item.sender_name || item.sender_qq || '未知发送者').trim();
+          return name.startsWith('「') && name.endsWith('」') ? name : '「' + name + '」';
+        }
         function formatNumber(value) { return Number(value || 0).toLocaleString('zh-CN'); }
         function refreshDateHints() {
           document.querySelectorAll('.date-input').forEach(function(wrapper) {

@@ -31,7 +31,7 @@ const settle=()=>new Promise(setImmediate);
   assert.equal(node('report-from').value,'');assert.equal(node('report-to').value,'');
   let historyParams=new URL('http://localhost'+requests.at(-1).url).searchParams;
   assert.equal(historyParams.has('date_from'),false);assert.equal(historyParams.has('date_to'),false);
-  assert.equal(historyParams.get('all_dates'),'true');assert.equal(historyParams.get('grouped'),'true');
+  assert.equal(historyParams.get('all_dates'),'true');assert.equal(historyParams.has('grouped'),false,'single group history loads the flat reading list');
   for(const view of ['groups','manage','points']){
     summarySetView(view);
     assert.equal(summaryView,view);assert.equal(node('report-from').value,'');assert.equal(node('report-to').value,'');

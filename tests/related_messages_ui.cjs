@@ -7,7 +7,10 @@ class Node{
  get scrollHeight(){return this.children.length*50;}querySelector(selector){return this.children.find(n=>n.className.includes(selector.slice(1)));}
 }
 const requests=[],scope={appendBookmarkAction:()=>{},console,URLSearchParams,Date,String,Math,Set,document:{createElement:tag=>new Node(tag)},api:(method,url,body)=>new Promise(resolve=>requests.push({method,url,body,resolve}))};
-vm.createContext(scope);vm.runInContext(fs.readFileSync('qq_digest/web/templates/message_context_script.html','utf8').replace(/<style>[\s\S]*?<\/style>/,'').replace(/<\/?script>/g,''),scope);
+vm.createContext(scope);
+vm.runInContext(fs.readFileSync('qq_digest/web/templates/base.html','utf8')
+  .match(/function formatMessageSender[\s\S]*?\n        }/)[0],scope);
+vm.runInContext(fs.readFileSync('qq_digest/web/templates/message_context_script.html','utf8').replace(/<style>[\s\S]*?<\/style>/,'').replace(/<\/?script>/g,''),scope);
 const row=(msg_id,minute)=>({msg_id,text:'<img> 合成正文 '+msg_id,sender_name:'合成昵称',timestamp:new Date(Date.UTC(2026,9,7,0,minute)).toISOString()});
 const ids=['a','b','c','d','e'],rows=ids.map((id,i)=>row(id,[1,10,30,60,90][i]));
 function all(node){return [node,...node.children.flatMap(all)];}

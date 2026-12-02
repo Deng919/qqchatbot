@@ -5,6 +5,9 @@ class Node {constructor(tag){this.tag=tag;this.children=[];this.listeners={};thi
  get scrollHeight(){return this.children.length*50;}querySelector(s){return this.children.find(n=>n.className.includes(s.slice(1)));}
  remove(){this.removed=true;}}
 const requests=[],scope={console,URLSearchParams,Date,String,Math,document:{createElement:tag=>new Node(tag)},appendBookmarkAction:()=>{},api:(method,url,body)=>new Promise((resolve,reject)=>requests.push({method,url,body,resolve,reject}))};vm.createContext(scope);
+vm.runInContext(fs.readFileSync('qq_digest/web/templates/base.html','utf8')
+  .match(/function formatMessageSender[\s\S]*?\n        }/)[0],scope);
+
 vm.runInContext(fs.readFileSync('qq_digest/web/templates/message_context_script.html','utf8').replace(/<style>[\s\S]*?<\/style>/,'').replace(/<\/?script>/g,''),scope);
 const find=(n,tag)=>n.tag===tag?n:n.children.map(c=>find(c,tag)).find(Boolean);
 (async()=>{const host=new Node('main'),controller=scope.mountMessageContext(host,{url:'/context',groupId:123,citedId:'a'});

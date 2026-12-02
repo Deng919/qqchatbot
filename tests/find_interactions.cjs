@@ -4,6 +4,9 @@ const elements={},requests=[]; const get=id=>elements[id]??=node();
 get('search-kind').value='message';get('search-group').options=[{value:'',textContent:'全部群'}];
 const scope={console,URLSearchParams,Date,Number,Array,JSON,Promise,String,featureFlags:{tasks:false,review:false,bookmarks:false},escapeHtml:s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'),formatNumber:String,refreshDateHints(){},location:{search:''},history:{replaceState(){}},localStorage:{getItem(){return null},setItem(){}},document:{body:{style:{overflow:''}},getElementById:get,querySelectorAll(){return []},addEventListener(){},createElement:node},api(method,url){return new Promise((resolve,reject)=>requests.push({url,resolve,reject}));}};
 vm.createContext(scope);
+vm.runInContext(fs.readFileSync('qq_digest/web/templates/base.html','utf8')
+  .match(/function formatMessageSender[\s\S]*?\n        }/)[0],scope);
+
 vm.runInContext(fs.readFileSync('qq_digest/web/templates/group_selector.html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1],scope);
 for(const file of ['bookmark_actions.html','message_context_script.html','find_helpers.html','find_script.html'])vm.runInContext(fs.readFileSync('qq_digest/web/templates/'+file,'utf8').replace(/<style>[\s\S]*?<\/style>/,'').replace(/<\/?script>/g,''),scope);
 (async()=>{

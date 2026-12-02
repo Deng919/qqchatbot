@@ -246,7 +246,8 @@ def test_summary_prompt_passes_sender_name_and_prefers_it_in_output():
         messages=[named], timezone=ZoneInfo('Asia/Shanghai'))
 
     assert '本群名片 · 10001' in ai.calls[0][1]['content']
-    assert '优先使用提供的群名片或昵称' in ai.calls[0][0]['content']
+    assert '优先使用当前群的群名片或群昵称' in ai.calls[0][0]['content']
+    assert '「小林」提出' in ai.calls[0][0]['content']
 
 
 def test_named_sender_is_counted_in_context_budget():

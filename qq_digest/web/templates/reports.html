@@ -427,7 +427,7 @@
     var note = document.createElement('div'); note.textContent = '第 ' + (Math.floor(qaHistory.length / 2) + 1) + ' 次回答：参考 ' + data.context_message_count + ' 条原始消息' + (data.context_truncated ? '（已按问题筛选）' : '') + '。'; block.appendChild(note);
     (data.sources || []).forEach(function(source, index) {
       var details = document.createElement('details'), summary = document.createElement('summary'), excerpt = document.createElement('div');
-      summary.textContent = '关联的消息 · ' + source.timestamp + ' · ' + (source.sender_name || source.sender_qq || '未知发送者');
+      summary.textContent = '关联的消息 · ' + source.timestamp + ' · ' + formatMessageSender(source);
       excerpt.textContent = source.excerpt; details.appendChild(summary); details.appendChild(excerpt); block.appendChild(details);
     });
     container.appendChild(block); container.scrollTop = container.scrollHeight;

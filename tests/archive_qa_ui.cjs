@@ -4,6 +4,9 @@ function element(){return {value:'',textContent:'',hidden:true,options:[],childr
 const get=id=>nodes[id]??=element();
 const scope={console,Array,String,Date,Number,encodeURIComponent,document:{getElementById:get,createElement:element},api(method,url,payload){return new Promise((resolve,reject)=>requests.push({method,url,payload,resolve,reject}));}};
 vm.createContext(scope);
+vm.runInContext(fs.readFileSync('qq_digest/web/templates/base.html','utf8')
+  .match(/function formatMessageSender[\s\S]*?\n        }/)[0],scope);
+
 vm.runInContext(fs.readFileSync('qq_digest/web/templates/group_selector.html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1],scope);
 const script=fs.readFileSync('qq_digest/web/templates/archive_qa_script.html','utf8').replace(/<\/?script>/g,'');
 vm.runInContext(script.slice(0,script.indexOf('\n(function(){')),scope);

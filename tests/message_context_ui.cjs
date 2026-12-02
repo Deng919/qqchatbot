@@ -6,7 +6,10 @@ class Node {constructor(){this.children=[];this.scrollTop=0;this.clientHeight=10
   setAttribute(k,v){this.attrs[k]=v;}addEventListener(k,v){this.listeners[k]=v;}
   get scrollHeight(){return this.children.length*50;}querySelector(selector){return this.children.find(n=>n.className.includes(selector.slice(1)));}
 }
-const requests=[],scope={console,URLSearchParams,Date,String,Math,document:{createElement:()=>new Node()},api:(method,url)=>new Promise((resolve,reject)=>requests.push({url,resolve,reject}))};vm.createContext(scope);vm.runInContext(fs.readFileSync(file,'utf8').replace(/<style>[\s\S]*?<\/style>/,'').replace(/<\/?script>/g,''),scope);
+const requests=[],scope={console,URLSearchParams,Date,String,Math,document:{createElement:()=>new Node()},api:(method,url)=>new Promise((resolve,reject)=>requests.push({url,resolve,reject}))};vm.createContext(scope);
+vm.runInContext(fs.readFileSync('qq_digest/web/templates/base.html','utf8')
+  .match(/function formatMessageSender[\s\S]*?\n        }/)[0],scope);
+vm.runInContext(fs.readFileSync(file,'utf8').replace(/<style>[\s\S]*?<\/style>/,'').replace(/<\/?script>/g,''),scope);
 const rows=(start,count)=>Array.from({length:count},(_,i)=>({msg_id:String(start+i),text:'纯文本 <img>',sender_qq:1,sender_name:'<svg onload=alert(1)>',sender_label:'<svg onload=alert(1)> · 1',timestamp:'2026-10-04T00:00:00Z'}));
 (async()=>{
   const host=new Node(),controller=scope.mountMessageContext(host,{url:'/context',citedId:'30'});

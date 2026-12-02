@@ -1,6 +1,6 @@
 <script>
   var inboxItems=[],inboxSelectedKey=null,inboxQuery='',inboxMobileOpen=false,inboxGroupButtons=[],inboxReadRevision=0;
-  var inboxDashboardActive=false,inboxDashboardRevision=0,inboxDashboardCards=[],inboxDashboardButtons=[];
+  var inboxSingleGroup=false,inboxDashboardActive=false,inboxDashboardRevision=0,inboxDashboardCards=[],inboxDashboardButtons=[];
   var inboxDashboardMotion=null;
   var inboxReadSaves=new Map();
   function inboxN(id){return document.getElementById(id);}
@@ -19,11 +19,12 @@
     inboxN('inbox-workspace').classList.toggle('inbox-manage-open',summaryView==='manage');
     inboxN('inbox-workspace').classList.toggle('inbox-list-only',!summaryDetailActive&&(summaryView==='groups'||(summaryView==='points'&&(dashboard?!inboxMobileOpen:!inboxSelectedKey))));
     inboxN('inbox-workspace').classList.toggle('inbox-dashboard-mode',dashboard);
+    inboxN('inbox-workspace').classList.toggle('inbox-single-group',inboxSingleGroup&&summaryView==='points'&&!dashboard);
     inboxN('inbox-workspace').classList.toggle('inbox-dashboard-detail',dashboardDetail);
     inboxGroupButtons.forEach(function(entry){entry.button.setAttribute('aria-pressed',String(inboxN('report-group').value===entry.value));});
   }
   function inboxClearSelection(keepContent){if(inboxDashboardMotion){if(keepContent)inboxDashboardMotion.pause();else{inboxDashboardMotion.destroy();inboxDashboardMotion=null;}}inboxReadRevision++;inboxDashboardRevision++;summaryPointReference=null;inboxSelectedKey=null;if(!keepContent)inboxItems=[];inboxQuery='';inboxMobileOpen=false;if(!keepContent)inboxDashboardActive=false;inboxN('inbox-page-query').value='';if(!keepContent||!inboxN('summary-points').children.length)inboxN('summary-points').textContent='正在读取讨论…';inboxApplyView();}
-  function inboxBackToList(){if(summaryBackInScope())return;summaryPointReference=null;inboxMobileOpen=false;inboxApplyView();if(inboxDashboardMotion)inboxDashboardMotion.layout();inboxDashboardCards.forEach(function(entry){entry.restorePosition();});if(inboxMobile()||inboxDashboardActive)inboxN('summary-points').focus();if(inboxDashboardActive&&typeof summaryScrollTo==='function')summaryScrollTo(summaryBrowseScroll);summarySave();}
+  function inboxBackToList(){if(summaryBackInScope())return;summaryPointReference=null;inboxMobileOpen=false;if(inboxSingleGroup){inboxSelectedKey=null;inboxRenderRows();}inboxApplyView();if(inboxDashboardMotion)inboxDashboardMotion.layout();inboxDashboardCards.forEach(function(entry){entry.restorePosition();});if(inboxMobile()||inboxDashboardActive)inboxN('summary-points').focus();if(inboxDashboardActive&&typeof summaryScrollTo==='function')summaryScrollTo(summaryBrowseScroll);summarySave();}
   function inboxSaveRead(item,nextRead){
     var pending=inboxReadSaves.get(item.key);
     if(pending)return pending.read===nextRead?pending.promise:pending.promise.catch(function(){}).then(function(){return inboxSaveRead(item,nextRead);});
@@ -86,11 +87,13 @@
       row.appendChild(summaryNode('strong','inbox-row-title',parts.title));row.appendChild(summaryNode('span','inbox-row-preview',parts.body));row.appendChild(summaryNode('span','inbox-row-section',item.section));host.appendChild(row);
     });return visible;
   }
-  function inboxRenderPoints(items){
+  function inboxRenderPoints(items,singleGroup){
+    inboxSingleGroup=Boolean(singleGroup);
     if(inboxDashboardMotion){inboxDashboardMotion.destroy();inboxDashboardMotion=null;}inboxDashboardActive=false;
     inboxItems=items;var visible=inboxVisibleItems();
     if(!visible.some(function(item){return item.key===inboxSelectedKey;})){inboxSelectedKey=null;inboxMobileOpen=false;}
-    if(!inboxSelectedKey&&!inboxMobile()&&visible.length)inboxSelectedKey=visible[0].key;
+    if(inboxSingleGroup&&!inboxMobileOpen&&!summaryPointReference)inboxSelectedKey=null;
+    if(!inboxSingleGroup&&!inboxSelectedKey&&!inboxMobile()&&visible.length)inboxSelectedKey=visible[0].key;
     if(inboxSelectedKey)inboxSelectPoint(inboxSelectedKey,false);else{inboxRenderRows();inboxApplyView();}
   }
   function inboxFilterPage(value){inboxQuery=value;if(inboxDashboardActive){inboxFilterDashboard();return;}var visible=inboxVisibleItems();if(!visible.some(function(item){return item.key===inboxSelectedKey;})){inboxSelectedKey=null;inboxMobileOpen=false;}inboxRenderRows();inboxApplyView();}
@@ -99,7 +102,7 @@
   function inboxRenderDashboard(data){
     var layoutHost=inboxN('summary-points'),layoutBefore=WorkspaceLayout.capture(layoutHost),positions=new Map();if(inboxDashboardActive)inboxDashboardCards.forEach(function(entry){entry.rememberPosition();positions.set(entry.card.dataset.groupId,entry.scrollTop);});
     if(inboxDashboardMotion)inboxDashboardMotion.destroy();
-    inboxDashboardActive=true;var selected=inboxItems.find(function(item){return item.key===inboxSelectedKey;}),revision=++inboxDashboardRevision,host=inboxN('summary-points');host.textContent='';inboxDashboardCards=[];inboxDashboardButtons=[];inboxItems=(inboxMobileOpen||summaryPointReference)&&selected?[selected]:[];
+    inboxSingleGroup=false;inboxDashboardActive=true;var selected=inboxItems.find(function(item){return item.key===inboxSelectedKey;}),revision=++inboxDashboardRevision,host=inboxN('summary-points');host.textContent='';inboxDashboardCards=[];inboxDashboardButtons=[];inboxItems=(inboxMobileOpen||summaryPointReference)&&selected?[selected]:[];
     var overview=summaryNode('div','summary-dashboard-overview');[['群聊',data.total],['摘要要点',data.point_total],['范围内未读',data.unread]].forEach(function(pair){var metric=summaryNode('div','summary-dashboard-metric');metric.appendChild(summaryNode('strong','',String(pair[1])));metric.appendChild(summaryNode('span','',pair[0]));overview.appendChild(metric);});host.appendChild(overview);
     var grid=summaryNode('div','summary-dashboard-grid');host.appendChild(grid);var motion=createSummaryDeck(grid,inboxDashboardCards),restored=null;inboxDashboardMotion=motion;
     if(!data.items.length)summaryEmpty(grid,inboxN('summary-read-filter').value!=='all');
