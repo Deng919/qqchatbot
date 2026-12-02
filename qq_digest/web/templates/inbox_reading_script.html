@@ -77,10 +77,44 @@
     var pending=inboxReadSaves.get(item.key);if((explicit||readOpened)&&(!item.read||(pending&&!pending.read)))saveRead(true);
   }
   function inboxVisibleItems(){var query=inboxQuery.trim().toLocaleLowerCase();return inboxItems.filter(function(item){return !query||(item.group_name+' '+item.section+' '+summaryCleanText(item.text)).toLocaleLowerCase().includes(query);});}
+  function inboxRenderSingleGroup(host, items) {
+    if (!items.length) return;
+    var dates = new Map();
+    var article = summaryNode('article', 'inbox-single-report');
+    host.appendChild(article);
+    items.forEach(function(item) {
+      var date = item.date_label || item.report_date;
+      var day = dates.get(date);
+      if (!day) {
+        var daySection = summaryNode('section', 'inbox-report-day');
+        daySection.appendChild(summaryNode('h2', '', date));
+        article.appendChild(daySection);
+        day = {node: daySection, sections: new Map()};
+        dates.set(date, day);
+      }
+      var section = item.section || '摘要要点';
+      var list = day.sections.get(section);
+      if (!list) {
+        day.node.appendChild(summaryNode('h3', '', section));
+        list = summaryNode('ul', 'inbox-report-points');
+        day.node.appendChild(list);
+        day.sections.set(section, list);
+      }
+      var li = summaryNode('li', item.read ? '' : 'is-unread');
+      var button = summaryButton(summaryCleanText(item.text), function() {
+        inboxSelectPoint(item.key, true);
+      }, 'inbox-report-point');
+      button.dataset.key = item.key;
+      button.setAttribute('aria-pressed', String(item.key === inboxSelectedKey));
+      li.appendChild(button);
+      list.appendChild(li);
+    });
+  }
   function inboxRenderRows(){
     if(inboxDashboardActive){inboxDashboardButtons.forEach(function(entry){entry.button.setAttribute('aria-pressed',String(entry.key===inboxSelectedKey));});return inboxItems;}
     var host=inboxN('summary-points');host.textContent='';var visible=inboxVisibleItems();
     if(!visible.length){if(inboxItems.length)host.appendChild(summaryNode('p','summary-empty','本页没有匹配的讨论'));else summaryEmpty(host,inboxN('summary-read-filter').value!=='all');}
+    if(inboxSingleGroup){inboxRenderSingleGroup(host,visible);return visible;}
     visible.forEach(function(item){var parts=inboxTextParts(item),row=summaryButton('',function(){inboxSelectPoint(item.key,true);},'inbox-row'+(item.read?'':' is-unread'));
       row.dataset.key=item.key;row.setAttribute('aria-pressed',String(item.key===inboxSelectedKey));
       row.appendChild(summaryNode('span','inbox-row-meta',item.group_name+' · '+(item.date_label||item.report_date)));

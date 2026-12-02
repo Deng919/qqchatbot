@@ -49,6 +49,7 @@ def build_command(cache: Path, *, public=False, version='0.2.0-beta.1') -> list[
         sys.executable, "-m", "PyInstaller",
         "--onedir", "--windowed", "--noconfirm", "--name", "QQDigestDesktop",
         "--paths", str(PROJECT),
+        "--manifest", str(PROJECT / "scripts" / "desktop.manifest"),
         "--workpath", str(cache / "build"),
         "--distpath", str(cache / "dist"),
         "--specpath", str(cache / "spec"),

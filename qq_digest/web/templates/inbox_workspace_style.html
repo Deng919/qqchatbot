@@ -76,7 +76,15 @@
   .inbox-row-meta { display:flex; align-items:center; flex-wrap:wrap; gap:5px 9px; color:var(--text-dim); font-size:10px; overflow-wrap:anywhere; }
   .inbox-row.is-unread .inbox-row-meta::before { content:''; width:5px; height:5px; flex:none; border-radius:50%; background:#6c8db3; }
   .inbox-row-title { display:block; font-size:14px; font-weight:650; line-height:1.7; margin:9px 0 7px; color:var(--text); overflow-wrap:anywhere; }
-  .inbox-single-group .inbox-row-preview { display:block; overflow:visible; white-space:pre-wrap; }
+  .inbox-single-report { max-width:900px; margin-inline:auto; padding:16px clamp(16px, 3vw, 32px); overflow-wrap:anywhere; }
+  .inbox-report-day + .inbox-report-day { margin-top:24px; padding-top:14px; border-top:1px solid var(--border); }
+  .inbox-report-day h2 { margin:0 0 12px; font-size:16px; line-height:1.5; }
+  .inbox-report-day h3 { margin:15px 0 4px; font-size:13px; line-height:1.5; color:var(--text-soft); }
+  .inbox-report-points { margin:0; padding-inline-start:18px; }
+  .inbox-report-points li::marker { color:var(--text-dim); }
+  .inbox-report-points li.is-unread::marker { color:var(--primary); }
+  .inbox-report-point { width:100%; padding:3px 4px; border:0; border-radius:4px; background:transparent; color:var(--text); text-align:start; font:inherit; font-size:13px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; cursor:pointer; }
+  .inbox-report-point:hover, .inbox-report-point[aria-pressed="true"] { background:var(--primary-soft); }
   .inbox-row-preview { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:12px; line-height:1.9; color:var(--text-soft); overflow-wrap:anywhere; }
   .inbox-row-section { display:block; margin-top:10px; font-size:10px; color:var(--text-dim); }
   .inbox-placeholder { text-align:center; color:var(--text-dim); max-width:430px; margin:100px auto; }

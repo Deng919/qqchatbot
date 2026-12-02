@@ -53,3 +53,15 @@ def test_public_finalize_does_not_copy_launcher_or_register_owner(tmp_path, monk
     assert manifest['compatibility'] == 'archive-2026-10-06-deepseek-only'
     assert manifest['backend_id'].endswith('-cockpit-only')
     assert manifest['version'] == '0.2.0-beta.1'
+
+
+def test_desktop_build_declares_per_monitor_dpi_awareness(tmp_path):
+    from xml.etree import ElementTree as ET
+
+    for public in (False, True):
+        command = build_desktop.build_command(tmp_path, public=public)
+        manifest = ET.parse(command[command.index("--manifest") + 1])
+        dpi = manifest.find(".//{http://schemas.microsoft.com/SMI/2016/WindowsSettings}dpiAwareness")
+        assert dpi is not None and dpi.text.split(",")[0] == "PerMonitorV2"
+        level = manifest.find(".//{urn:schemas-microsoft-com:asm.v3}requestedExecutionLevel")
+        assert level.attrib == {"level": "asInvoker", "uiAccess": "false"}
