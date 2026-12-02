@@ -35,13 +35,14 @@
 - overview: 今日概览，直接说明当天最值得知道的事，通常 1 至 2 句
 - overview_message_ids: 支撑概览的原始消息 ID 数组
 - main_topics: 数组，不设最低数量；每条含 topic、summary、message_ids
+- announcements: 对象数组，每条含 text、message_ids，保留重要通知、报名、考试、截止时间和更正
 - conclusions: 对象数组，每条含 text、message_ids；只记录讨论后明确形成的决定或经过验证的结果，不复述话题
 - resources: 数组，每条含 title、url、description、message_ids
 - tasks: 数组，只记录明确承诺的未来行动；每条含 owner、description、deadline（可选）、message_ids
 - open_questions: 对象数组，每条含 text、message_ids；只记录有后续价值的未解决问题或争议
 - candidates: 数组，每条含 title、reason、type、content、link、message_ids
 
-每条重要内容的 message_ids 最多 3 个，只能引用下方消息行首方括号中的真实 ID；不得编造消息 ID。没有足够原消息证据时留空数组，并在内容中明确说“待核实”，不得把推测写成事实。
+每条重要内容的 message_ids 应保留直接支持它的原消息 ID，只能引用下方消息行首方括号中的真实 ID。没有足够原消息证据时留空数组，并在内容中明确说“待核实”，不得把推测写成事实。
 
 main_topics 的 summary 只写理解话题所需的事实、不同观点和当前状态，不设固定字数；一句能说清就只写一句。参与者归属明确时可以注明，不得猜测。
 ```
@@ -61,7 +62,7 @@ main_topics 的 summary 只写理解话题所需的事实、不同观点和当�
 
 分类策略直接来自 [summary-guidelines.md](summary-guidelines.md)。技术群关注问题、方案与根因，资源群关注资源用途和评价，项目群关注进展、风险和行动，学习群关注知识点与易错点，通用群关注实际信息增量。
 
-候选规则来自 [candidate-criteria.md](candidate-criteria.md)。候选数量上限和去重标准与摘要篇幅相互独立；摘要更丰富不代表放宽知识入库标准。
+候选规则来自 [candidate-criteria.md](candidate-criteria.md)。逐段保留所有符合审核标准的候选，完整报告不设固定总条数。
 
 ## 通用约束
 

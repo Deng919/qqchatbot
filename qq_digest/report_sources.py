@@ -33,6 +33,10 @@ def extract_report_sources(payload: dict[str, Any]) -> list[dict[str, object]] |
         })
 
     add("今日概览", payload.get("overview"), payload.get("overview_message_ids"))
+    announcements = payload.get("announcements")
+    for row in announcements if isinstance(announcements, list) else ():
+        if isinstance(row, dict):
+            add("通知与截止时间", row.get("text"), row.get("message_ids"))
     for row in payload.get("main_topics", []):
         if isinstance(row, dict):
             title = row.get("topic", "")

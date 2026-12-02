@@ -13,6 +13,10 @@ class AIError(RuntimeError):
     pass
 
 
+class AIOutputLimit(AIError):
+    """The provider ended a response at the generation limit."""
+
+
 class AILimitExceeded(AIError):
     pass
 
@@ -114,7 +118,11 @@ class AIClient:
                     raise AIError(f"AI 调用失败: {exc}") from exc
 
             try:
-                message = response.json()["choices"][0]["message"]
+                choice = body["choices"][0]
+                if choice.get("finish_reason") == "length":
+                    self._finish_usage(attempt_id, "failed", usage)
+                    raise AIOutputLimit("AI 达到单次输出上限，结果已截断")
+                message = choice["message"]
                 content = message.get("content")
                 if content is None or content == '':
                     content = message.get("reasoning_content")

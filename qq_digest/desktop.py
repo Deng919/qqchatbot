@@ -28,7 +28,7 @@ from .web.app import create_app
 
 from .distribution import is_public_distribution
 
-DESKTOP_BACKEND_ID = "2026-12-01-source-health-media-guard" + ('-cockpit-only' if is_public_distribution() else '')
+DESKTOP_BACKEND_ID = "2026-12-02-long-summary" + ('-cockpit-only' if is_public_distribution() else '')
 
 
 def resolve_config_path(install_dir: Path) -> Path:

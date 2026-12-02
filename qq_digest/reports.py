@@ -5,7 +5,7 @@ import os
 import shutil
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
@@ -103,6 +103,8 @@ def render_markdown(
     overview_source_ids: list[str] | None = None,
     title_suffix: str = "日报",
     date_label: str = "日期",
+    announcements: Sequence[Mapping[str, object]] = (),
+    generation_note: str = "",
 ) -> str:
     def bullets(items: list[str]) -> list[str]:
         return [f"- {item}" for item in items if item.strip()]
@@ -148,8 +150,11 @@ def render_markdown(
     )
     if overview.strip() and not repeated_overview:
         lines.extend(["", "## 今日概览", cite_line(overview.strip(), overview_source_ids)])
+    if generation_note:
+        lines.extend(["", generation_note])
 
     for title, items in (
+        ("通知与截止时间", [statement_line(item) for item in announcements]),
         ("主要话题", [topic_line(item) for item in topics]),
         ("重要结论", [statement_line(item) for item in conclusions]),
         ("资源与链接", [resource_line(item) for item in resources]),

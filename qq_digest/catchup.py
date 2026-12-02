@@ -16,7 +16,7 @@ from .report_revisions import ReportRevisionService
 
 
 _ITEM_KEY = re.compile(r"[0-9a-f]{64}\Z")
-_SECTIONS = {"主要话题", "重要结论", "资源与链接", "任务或承诺", "未解决问题或争议"}
+_SECTIONS = {"通知与截止时间", "主要话题", "重要结论", "资源与链接", "任务或承诺", "未解决问题或争议"}
 
 
 def report_item_key(kind, report_id, section, text, source_ids, occurrence):

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 import httpx
 
-from qq_digest.ai.client import AIClient, AILimitExceeded
+from qq_digest.ai.client import AIClient, AILimitExceeded, AIOutputLimit
 from qq_digest.ai_usage import UsageService
 from qq_digest.models import NormalizedMessage
 from qq_digest.summary import Summarizer
@@ -44,9 +44,6 @@ class RecordingAI:
             return self.callback(messages, len(self.calls))
         user = messages[1]["content"]
         ids = re.findall(r"\[(m\d+)\|", user)
-        if not ids:
-            payloads = json.loads(user.split("待合并摘要（时间顺序）：\n", 1)[1])
-            ids = [mid for payload in payloads for item in payload["main_topics"] for mid in item["message_ids"]]
         return response(dict.fromkeys(ids))
 
 
@@ -77,11 +74,8 @@ def test_oversized_sources_all_reach_ordered_bounded_chunks_and_final_evidence()
     assert result.discarded_messages == 0
     assert result.context_truncated is False
     assert result.response.main_topics[0].message_ids == ["m1", "m2", "m3", "m4"]
-    assert len(ai.calls) == 2 * len(contexts) - 1
-    for call in ai.calls:
-        if "待合并摘要（时间顺序）：\n" in call[1]["content"]:
-            evidence = call[1]["content"].split("待合并摘要（时间顺序）：\n", 1)[1]
-            assert len(evidence) <= BUDGET
+    assert len(ai.calls) == 2 * len(contexts)
+    assert all("待合并摘要" not in call[1]["content"] for call in ai.calls)
 
 
 def test_single_huge_source_preserves_every_character_with_original_id():
@@ -99,77 +93,54 @@ def test_single_huge_source_preserves_every_character_with_original_id():
     assert result.context_truncated is False
 
 
-def test_partial_and_merge_citations_restricted_to_actual_stage_evidence():
+def test_batch_and_review_citations_are_restricted_to_current_sources():
+    def answer(messages, number):
+        ids = re.findall(r"\[(m\d+)\|", messages[1]["content"])
+        return response([ids[0], "m3", "invented"])
+
+    result = summarize(RecordingAI(answer), [source(i, str(i) * 1100) for i in range(1, 4)])
+    assert result.response.main_topics[0].message_ids == ["m1", "m2", "m3"]
+
+
+def test_cumulative_output_larger_than_a_request_survives_with_all_candidates():
     def answer(messages, number):
         user = messages[1]["content"]
-        if "今日消息（" in user:
-            ids = re.findall(r"\[(m\d+)\|", user)
-            # m3 is a real archive ID but belongs to a different chunk.
-            return response([ids[0], "m3", "invented"])
-        if number == 3:
-            assert '"m3"' not in user
-        assert '"invented"' not in user
-        return response(["m1", "m2", "m3", "invented"])
+        ids = re.findall(r"\[(m\d+)\|", user)
+        assert "数量上限：" not in messages[0]["content"]
+        payload = response(ids, title=f"话题{ids[0]}：{ids[0] * 275}")
+        payload["candidates"] = [dict(type="experience", title=f"方法{mid}",
+            content="保留完整步骤", reason="复用", message_ids=[mid]) for mid in ids]
+        return payload
 
     ai = RecordingAI(answer)
     result = summarize(ai, [source(i, str(i) * 1100) for i in range(1, 4)])
+    assert len(result.response.model_dump_json()) > BUDGET
+    assert len(result.response.main_topics) == 3
+    assert [item.title for item in result.response.candidates] == ["方法m1", "方法m2", "方法m3"]
 
-    # m3 legitimately enters only after its own chunk is processed.
-    assert result.response.main_topics[0].message_ids == ["m1", "m2", "m3"]
-    assert all("invented" not in call[1]["content"] for call in ai.calls)
 
-
-def test_merge_cannot_resurrect_id_omitted_from_partial_evidence():
+def test_review_gets_source_and_current_draft_then_adds_standalone_deadline():
     def answer(messages, number):
-        if "今日消息（" in messages[1]["content"]:
-            payload = response(["m1"])
-            if number != 1:
-                payload["main_topics"] = []
-            return payload
-        return response(["m1", "m2"])
-
-    result = summarize(RecordingAI(answer), [source(i, str(i) * 1100) for i in (1, 2)])
-    assert result.response.main_topics[0].message_ids == ["m1"]
-
-
-def test_merge_instructions_resolve_later_answers_and_preserve_disagreement():
-    ai = RecordingAI()
-    summarize(ai, [source(1, "最初提问" + "甲" * 1100), source(2, "后续回答" + "乙" * 1100)])
-    merge = next(call for call in ai.calls if "今日消息（" not in call[1]["content"])
-    instructions = "\n".join(part["content"] for part in merge)
-    assert "时间顺序" in instructions
-    assert "后续回答" in instructions
-    assert "open_questions" in instructions
-    assert "分歧" in instructions
-    assert "来源" in instructions
-    assert "去重" in instructions
-
-
-def test_intermediate_candidates_survive_until_final_limit():
-    candidates = [dict(type="experience", title=f"方法{i}", content=f"步骤{i}", reason="复用",
-                       message_ids=["m1"]) for i in (1, 2)]
-
-    def answer(messages, number):
-        ids = re.findall(r"\[(m\d+)\|", messages[1]["content"])
-        payload = response(ids or ["m1", "m2"])
-        if "今日消息（" in messages[1]["content"]:
-            payload["candidates"] = candidates if number == 1 else []
-            assert "数量上限：1 条" not in messages[0]["content"]
-        else:
-            assert "方法1" in messages[1]["content"] and "方法2" in messages[1]["content"]
-            payload["candidates"] = [candidates[1], candidates[0]]
+        user = messages[1]["content"]
+        ids = re.findall(r"\[(m\d+)\|", user)
+        payload = response(ids, title="初次提取" if "今日消息（" in user else "复查补充")
+        if "今日消息（" not in user and "考试报名" in user:
+            assert "初次提取" in user
+            payload["announcements"] = [dict(text="考试报名周五截止", message_ids=[ids[0]])]
         return payload
-
-    result = summarize(RecordingAI(answer), [source(i, str(i) * 1100) for i in (1, 2)])
-    assert [item.title for item in result.response.candidates] == ["方法2"]
+    result = summarize(RecordingAI(answer), [source(1, "考试报名周五截止" + "甲" * 1100),
+                                               source(2, "其他讨论" + "乙" * 1100)])
+    assert [(item.text, item.message_ids) for item in result.response.announcements] == [
+        ("考试报名周五截止", ["m1"])]
+    assert sum(item.topic == "初次提取" for item in result.response.main_topics) == 1
 
 
 @pytest.mark.parametrize("failure_call", [2, 3])
-def test_partial_or_merge_failure_propagates_without_success(failure_call):
+def test_partial_or_review_failure_propagates_without_success(failure_call):
     def answer(messages, number):
         if number == failure_call:
             raise AILimitExceeded("调用预算已用尽")
-        return response(["m1"])
+        return response(re.findall(r"\[(m\d+)\|", messages[1]["content"]))
 
     ai = RecordingAI(answer)
     with pytest.raises(AILimitExceeded, match="预算"):
@@ -177,22 +148,26 @@ def test_partial_or_merge_failure_propagates_without_success(failure_call):
     assert len(ai.calls) == failure_call
 
 
-def test_oversized_merge_evidence_fails_instead_of_truncating_or_retrying():
-    ai = RecordingAI(lambda messages, number: response(["m1"], title="重大话题" * 600))
-    with pytest.raises(ValueError, match="预算|上限|合并"):
-        summarize(ai, [source(i, str(i) * 1100) for i in (1, 2)])
-    assert len(ai.calls) <= 2
+def test_parseable_provider_truncation_splits_source_and_preserves_both_halves():
+    calls = []
+    def transport(request):
+        ids = re.findall(r"\[(m\d+)\|", json.loads(request.content)["messages"][1]["content"])
+        calls.append(ids)
+        first = len(calls) == 1
+        payload = response(ids[:1] if first else ids, title="被截断" if first else "完整")
+        return httpx.Response(200, json={"choices": [{"finish_reason": "length" if first else "stop",
+            "message": {"content": json.dumps(payload)}}]})
 
-
-def test_final_merge_cannot_return_unbounded_digest():
-    def answer(messages, number):
-        ids = re.findall(r"\[(m\d+)\|", messages[1]["content"])
-        return response(ids or ["m1", "m2"], title="重大话题" * 600 if number == 3 else "简短话题")
-
-    ai = RecordingAI(answer)
-    with pytest.raises(ValueError, match="预算|上限|合并"):
-        summarize(ai, [source(i, str(i) * 1100) for i in (1, 2)])
-    assert len(ai.calls) == 3
+    with_client = AIClient(base_url="https://api.example.com", api_key="test", model="test",
+                           transport=httpx.MockTransport(transport), max_retries=1)
+    try:
+        result = summarize(with_client, [source(1, "公告甲"), source(2, "公告乙")])
+    finally:
+        with_client.close()
+    assert calls[0] == ["m1", "m2"]
+    assert ["m1"] in calls and ["m2"] in calls
+    assert [item.topic for item in result.response.main_topics] == ["完整"]
+    assert result.response.main_topics[0].message_ids == ["m1", "m2"]
 
 
 def test_small_input_retains_single_call_path():
@@ -244,17 +219,6 @@ def test_legacy_generated_string_claim_is_repaired_without_changing_text():
     assert len(ai.calls) == 2
 
 
-def test_merge_losing_earlier_substantive_topic_fails_explicitly():
-    def answer(messages, number):
-        ids = re.findall(r"\[(m\d+)\|", messages[1]["content"])
-        return response(ids or ["m2"], title="早期主题" if number == 1 else "后期主题")
-
-    ai = RecordingAI(answer)
-    with pytest.raises(ValueError, match="遗漏|来源|覆盖"):
-        summarize(ai, [source(i, str(i) * 1100) for i in (1, 2)])
-    assert len(ai.calls) == 3
-
-
 def test_citation_repair_respects_provider_budget_error():
     def answer(messages, number):
         if number == 2:
@@ -282,48 +246,21 @@ def test_citation_repair_cannot_move_existing_references_between_claims():
     assert len(ai.calls) == 2
 
 
-def test_distinct_early_and_late_topics_survive_merge():
+def test_early_and_late_updates_retain_independent_citations():
     def answer(messages, number):
-        user = messages[1]["content"]
-        ids = re.findall(r"\[(m\d+)\|", user)
-        if ids:
-            return response(ids, title="早期数据库方案" if ids == ["m1"] else "晚期发布安排")
-        parts = json.loads(user.split("待合并摘要（时间顺序）：\n", 1)[1])
-        payload = response()
-        payload["main_topics"] = [topic for part in parts for topic in part["main_topics"]]
-        return payload
+        ids = re.findall(r"\[(m\d+)\|", messages[1]["content"])
+        title = "最初安排：周四发布" if ids == ["m1"] else "后续更正：周五发布"
+        return response(ids, title=title)
 
-    result = summarize(RecordingAI(answer), [source(1, "数据库方案" + "甲" * 1100), source(2, "发布安排" + "乙" * 1100)])
-    assert [item.topic for item in result.response.main_topics] == ["早期数据库方案", "晚期发布安排"]
+    result = summarize(RecordingAI(answer), [source(1, "先定周四" + "甲" * 1100),
+                                               source(2, "改为周五" + "乙" * 1100)])
+    assert [item.topic for item in result.response.main_topics] == [
+        "最初安排：周四发布", "后续更正：周五发布"]
     assert [item.message_ids for item in result.response.main_topics] == [["m1"], ["m2"]]
 
 
-def test_later_answer_can_resolve_question_without_losing_original_source():
-    def answer(messages, number):
-        if number == 1:
-            payload = response(["m1"], title="发布问题")
-            payload["open_questions"] = [dict(text="何时发布？", message_ids=["m1"])]
-            return payload
-        if number == 2:
-            return response(["m2"], title="后续回答：周五发布")
-        assert "后续回答" in messages[1]["content"]
-        return response(["m1", "m2"], title="发布时间已明确为周五")
-
-    result = summarize(RecordingAI(answer), [source(1, "何时发布？" + "甲" * 1100), source(2, "周五发布" + "乙" * 1100)])
-    assert result.response.open_questions == []
-    assert result.response.main_topics[0].message_ids == ["m1", "m2"]
-
-
-def test_exact_duplicate_merge_claims_are_combined_with_all_real_sources():
-    def answer(messages, number):
-        ids = re.findall(r"\[(m\d+)\|", messages[1]["content"])
-        if ids:
-            return response(ids)
-        payload = response(["m1"])
-        payload["main_topics"].extend(response(["m2"])["main_topics"])
-        return payload
-
-    result = summarize(RecordingAI(answer), [source(i, str(i) * 1100) for i in (1, 2)])
+def test_exact_duplicate_claims_combine_all_real_sources():
+    result = summarize(RecordingAI(), [source(i, str(i) * 1100) for i in (1, 2)])
     assert len(result.response.main_topics) == 1
     assert result.response.main_topics[0].message_ids == ["m1", "m2"]
 
@@ -359,37 +296,59 @@ def test_every_stage_uses_existing_provider_usage_accounting(tmp_path, mode):
     finally:
         ai.close()
     snapshot = usage.snapshot()
-    assert snapshot["calls"] == len(calls) == (3 if mode == "chunks" else 2)
+    assert snapshot["calls"] == len(calls) == (4 if mode == "chunks" else 2)
     assert snapshot["failed"] == {"chunks": 0, "repair": 1, "failed_repair": 2}[mode]
-    assert snapshot["successful"] == {"chunks": 3, "repair": 1, "failed_repair": 0}[mode]
+    assert snapshot["successful"] == {"chunks": 4, "repair": 1, "failed_repair": 0}[mode]
 
 
-@pytest.mark.parametrize("failure_call", [1, 3], ids=["partial", "merge"])
-def test_oversized_stage_output_is_rejected_in_usage_ledger(tmp_path, failure_call):
+def test_unrecoverable_short_response_truncation_is_not_published_or_counted_as_success(tmp_path):
     usage = UsageService(tmp_path / "usage.sqlite", now=lambda: START)
-    usage.update(10, [], 0)
-    calls = []
-    delegate = RecordingAI()
+    sent = []
 
     def transport(request):
-        messages = json.loads(request.content)["messages"]
-        calls.append(messages)
-        payload = delegate.chat(messages)
-        if len(calls) == failure_call:
-            payload["main_topics"][0]["summary"] = "超预算实质内容" * 600
+        sent.append(request)
         return httpx.Response(200, json={
-            "choices": [{"message": {"content": json.dumps(payload)}}],
-            "usage": {"prompt_tokens": 100, "completion_tokens": 30},
+            "choices": [{"finish_reason": "length", "message": {
+                "content": json.dumps(response(["m1"], title="不完整"))}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 80},
         })
 
     ai = AIClient(base_url="https://api.example.com", api_key="test", model="test",
                   transport=httpx.MockTransport(transport), usage_service=usage)
     try:
-        with pytest.raises(ValueError, match="预算"):
-            summarize(ai, [source(i, str(i) * 1100) for i in (1, 2)])
+        with pytest.raises(AIOutputLimit, match="单条消息"):
+            summarize(ai, [source(1, "单条通知周五截止")])
     finally:
         ai.close()
-    snapshot = usage.snapshot()
-    assert snapshot["calls"] == len(calls) == failure_call
-    assert snapshot["failed"] == 1
-    assert snapshot["successful"] == failure_call - 1
+    assert len(sent) == 1
+    assert usage.snapshot()["failed"] == 1
+    assert usage.snapshot()["successful"] == 0
+
+
+def test_truncated_review_keeps_the_validated_draft_and_checks_both_subparts():
+    calls = []
+
+    def transport(request):
+        prompt = json.loads(request.content)["messages"][1]["content"]
+        ids = re.findall(r"\[(m\d+)\|", prompt)
+        review = "本段原消息：" in prompt
+        calls.append((review, ids))
+        payload = response(ids, title="已校验的初稿")
+        if review and ids != ["m1","m2"]:
+            payload["main_topics"] = []
+            payload["announcements"] = [dict(text=f"复查补充 {mid}", message_ids=[mid]) for mid in ids]
+        return httpx.Response(200, json={"choices": [{
+            "finish_reason": "length" if review and ids == ["m1","m2"] else "stop",
+            "message": {"content": json.dumps(payload)},
+        }]})
+
+    ai = AIClient(base_url="https://api.example.com", api_key="test", model="test",
+                  transport=httpx.MockTransport(transport), max_retries=1)
+    try:
+        result = summarize(ai, [source(i, str(i) * 800) for i in range(1,4)])
+    finally:
+        ai.close()
+    assert calls.count((False, ["m1","m2"])) == 1
+    assert [(item.text, item.message_ids) for item in result.response.announcements] == [
+        ("复查补充 m1", ["m1"]), ("复查补充 m2", ["m2"]), ("复查补充 m3", ["m3"])]
+    assert result.response.main_topics[0].message_ids == ["m1","m2","m3"]

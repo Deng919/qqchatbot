@@ -187,6 +187,16 @@
       var bullet=line.match(/^\s*[-*]\s+(.+)$/);if(bullet){if(paragraph.length)flush();if(!list){list=summaryNode('ul','');host.appendChild(list);}list.appendChild(summaryNode('li','',bullet[1]));return;}
       if(!line.trim()){flush();return;}if(list)list=null;paragraph.push(line);
     });flush();
+    var sections = new Set(['通知与截止时间', '主要话题', '重要结论', '资源与链接', '任务或承诺', '未解决问题或争议']);
+    Array.from(host.children).forEach(function(heading) {
+      if (heading.tagName !== 'H3' || !sections.has(heading.textContent)) return;
+      var items = heading.nextElementSibling;
+      if (!items || items.tagName !== 'UL' || items.children.length <= 8) return;
+      var disclosure = summaryNode('details', 'summary-report-section');
+      disclosure.appendChild(summaryNode('summary', '', heading.textContent + ' · ' + items.children.length + ' 条'));
+      heading.replaceWith(disclosure);
+      disclosure.appendChild(items);
+    });
   }
   function summaryReadDailyResults(data) { closeReport();document.getElementById('summary-read-filter').value='all';document.getElementById('report-group').value='';var day=data.report_date;if(/^\d{4}-\d{2}-\d{2}$/.test(day||'')){document.getElementById('report-from').value=day;document.getElementById('report-to').value=day;refreshDateHints();}else{var dates=recentWeekDates();document.getElementById('report-from').value=dates.start;document.getElementById('report-to').value=dates.end;refreshDateHints();}summarySetView('points');filterReports();document.getElementById('summary-points').scrollIntoView({block:'start',behavior:'instant'}); }
   function summaryReadRangeResults(start,end,groups,keys) { if(!Array.isArray(keys)||!keys.length||keys.some(function(key){return !/^(daily|range):[1-9][0-9]*$/.test(key);})){summaryShowResult('本次摘要标识不可用，请从运行记录核对。','failed');return;} var before=summaryValues();if(!summaryPreviousReading||!summaryGeneratedReading||before.group!==summaryGeneratedReading.group||before.from!==summaryGeneratedReading.from||before.to!==summaryGeneratedReading.to){summaryPreviousReading=JSON.parse(JSON.stringify(before));}summaryGeneratedReading={group:groups.join(','),from:start,to:end,keys:Array.from(new Set(keys))};document.getElementById('report-kind').value='all';document.getElementById('summary-read-filter').value='all';document.getElementById('report-from').value=start;document.getElementById('report-to').value=end;summarySelectGroups(groups.map(String));summaryView='points';refreshDateHints();filterReports(true);closeRangeSummary(); }

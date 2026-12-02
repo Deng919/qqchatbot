@@ -14,7 +14,7 @@ from .report_completeness import input_coverage
 
 
 # Bump when report rendering changes without a prompt/schema change.
-REPORT_FORMAT_VERSION = 9
+REPORT_FORMAT_VERSION = 10
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,7 @@ class GroupSummaryBuilder:
             "discarded_messages": summary.discarded_messages,
             "context_truncated": summary.context_truncated,
             "context_chars": summary.context_chars,
+            "summary_segments": summary.segment_count,
             "extracted": summary.deterministic,
         }
         coverage = input_coverage(diagnostics, archive_mismatch=archive_mismatch)
@@ -76,6 +77,12 @@ class GroupSummaryBuilder:
             overview=summary.response.overview,
             overview_source_ids=summary.response.overview_message_ids,
             topics=[item.model_dump() for item in summary.response.main_topics],
+            announcements=[item.model_dump() for item in summary.response.announcements],
+            generation_note=(
+                "本报告分段核对后汇编。跨时段的不同说法保留各自引用，"
+                "如有更正，请结合后续消息查看最新安排。"
+                if summary.segment_count > 1 else ""
+            ),
             conclusions=[
                 item.model_dump() if hasattr(item, "model_dump")
                 else {"text": item, "message_ids": []}
@@ -100,6 +107,8 @@ class GroupSummaryBuilder:
             title_suffix="摘要",
             date_label="日期范围",
         )
+        source_text = {message.msg_id: message.text for message in reversed(messages)}
+        message_order = {message.msg_id: index for index, message in enumerate(messages)}
         candidate_kwargs = (
             tuple(
                 {
@@ -110,14 +119,11 @@ class GroupSummaryBuilder:
                     "link": candidate.link,
                     "content": candidate.content,
                     "reason": candidate.reason,
-                    "excerpt": next(
-                        (
-                            message.text[:100]
-                            for message in messages
-                            if message.msg_id in candidate.message_ids
-                        ),
-                        "",
-                    ),
+                    "excerpt": source_text.get(min(
+                        candidate.message_ids,
+                        key=lambda message_id: message_order.get(message_id, len(messages)),
+                        default="",
+                    ), "")[:100],
                     "message_ids": candidate.message_ids,
                 }
                 for candidate in summary.response.candidates

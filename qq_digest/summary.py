@@ -9,8 +9,8 @@ from pydantic import AliasChoices, BaseModel, Field, ValidationError, Validation
 
 from .models import NormalizedMessage
 from .preprocessing import Preprocessor
-from .prompt_builder import build_system_prompt, build_user_prompt, CANDIDATE_LIMITS
-from .ai.client import reject_response
+from .prompt_builder import build_system_prompt, build_user_prompt
+from .ai.client import AIOutputLimit, reject_response
 from .sender_identity import sender_fields
 
 
@@ -88,11 +88,19 @@ class CitedText(EvidenceItem):
     text: str
 
 
+_CLAIM_FIELDS = (
+    "main_topics", "announcements", "conclusions", "resources", "tasks", "open_questions", "candidates",
+)
+_SOURCE_BATCH_CHARS = 12000
+_MAX_SPLIT_DEPTH = 6
+
+
 class SummaryResponse(BaseModel):
     group_id: int
     overview: str = ""
     overview_message_ids: list[str] = Field(default_factory=list)
     main_topics: list[Topic]
+    announcements: list[CitedText] = Field(default_factory=list)
     conclusions: list[str | CitedText]
     resources: list[Resource]
     tasks: list[TaskOutput]
@@ -132,6 +140,7 @@ class SummaryResult:
     included_messages: int = 0
     discarded_messages: int = 0
     included_message_ids: tuple[str, ...] = ()
+    segment_count: int = 1
 
 
 @dataclass(frozen=True)
@@ -200,11 +209,19 @@ def build_context(messages: list[NormalizedMessage], max_chars: int) -> str:
     return build_context_window(messages, max_chars).text
 
 
-def _complete_contexts(messages, cleaned_text_by_index, max_chars):
-    """Pack every cleaned source in order; repeat its identity when splitting it."""
-    chunks = []
-    lines = []
-    ids = []
+@dataclass(frozen=True)
+class _SourceLine:
+    message_id: str
+    prefix: str
+    text: str
+
+    def render(self) -> str:
+        return self.prefix + self.text
+
+
+def _source_batches(messages, cleaned_text_by_index, max_chars):
+    """Pack the full cleaned source in order, keeping original IDs on continuations."""
+    batch = []
     size = 0
     for index, message in enumerate(messages):
         if index not in cleaned_text_by_index:
@@ -212,40 +229,45 @@ def _complete_contexts(messages, cleaned_text_by_index, max_chars):
         sender = sender_fields({
             "sender_qq": message.sender_qq, "content_json": message.content_json,
         }).get("sender_label") or message.sender_qq or "unknown"
-        prefix = f"[{message.msg_id}|{message.timestamp:%Y-%m-%d %H:%M}|{sender}] "
+        label = " ".join(str(sender).split())
+        prefix = f"[{message.msg_id}|{message.timestamp:%Y-%m-%d %H:%M}|{label}] "
         available = max_chars - len(prefix)
         if available <= 0:
             raise ValueError("摘要上下文预算不足以容纳消息来源标识，无法完整处理")
         text = cleaned_text_by_index[index]
         for offset in range(0, len(text), available):
-            line = prefix + text[offset:offset + available]
-            if lines and size + 1 + len(line) > max_chars:
-                chunks.append(("\n".join(lines), tuple(dict.fromkeys(ids))))
-                lines, ids, size = [], [], 0
-            size += len(line) + bool(lines)
-            lines.append(line)
-            ids.append(message.msg_id)
-    if lines:
-        chunks.append(("\n".join(lines), tuple(dict.fromkeys(ids))))
-    return chunks
+            line = _SourceLine(message.msg_id, prefix, text[offset:offset + available])
+            length = len(prefix) + len(line.text)
+            if batch and size + 1 + length > max_chars:
+                yield batch
+                batch, size = [], 0
+            size += length + bool(batch)
+            batch.append(line)
+    if batch:
+        yield batch
 
 
-def _evidence_ids(response, *, include_candidates=True):
-    ids = list(response.overview_message_ids)
-    for field in ("main_topics", "conclusions", "resources", "tasks", "open_questions", "candidates"):
-        if field == "candidates" and not include_candidates:
-            continue
-        for item in getattr(response, field):
-            if isinstance(item, EvidenceItem | CandidateOutput):
-                ids.extend(item.message_ids)
-    return set(ids)
+def _split_batch(batch, depth):
+    if depth >= _MAX_SPLIT_DEPTH:
+        raise AIOutputLimit("摘要分段达到重试次数，请缩小时间范围后重试")
+    if len(batch) > 1:
+        middle = len(batch) // 2
+        return batch[:middle], batch[middle:]
+    line = batch[0]
+    if len(line.text) < 256:
+        raise AIOutputLimit("单条消息仍达到 AI 输出上限，未发布不完整摘要")
+    middle = len(line.text) // 2
+    return (
+        [_SourceLine(line.message_id, line.prefix, line.text[:middle])],
+        [_SourceLine(line.message_id, line.prefix, line.text[middle:])],
+    )
 
 
 def _claim_content(response):
     """Canonical content for citation-only repair, including legacy text claims."""
     content = response.model_dump()
     content.pop("overview_message_ids")
-    for field in ("main_topics", "conclusions", "resources", "tasks", "open_questions", "candidates"):
+    for field in _CLAIM_FIELDS:
         content[field] = [
             {key: value for key, value in item.items() if key != "message_ids"}
             if isinstance(item, dict) else {"text": item}
@@ -257,7 +279,7 @@ def _claim_content(response):
 def _missing_citations(response):
     if response.overview.strip() and not response.overview_message_ids:
         return True
-    for field in ("main_topics", "conclusions", "resources", "tasks", "open_questions", "candidates"):
+    for field in _CLAIM_FIELDS:
         for item in getattr(response, field):
             if isinstance(item, str):
                 if item.strip():
@@ -273,7 +295,7 @@ def _missing_citations(response):
 def _preserves_claim_citations(before, after):
     if not set(before.overview_message_ids).issubset(after.overview_message_ids):
         return False
-    for field in ("main_topics", "conclusions", "resources", "tasks", "open_questions", "candidates"):
+    for field in _CLAIM_FIELDS:
         for original, repaired in zip(getattr(before, field), getattr(after, field), strict=True):
             if isinstance(original, EvidenceItem | CandidateOutput) and not set(original.message_ids).issubset(getattr(repaired, "message_ids", [])):
                 return False
@@ -282,7 +304,7 @@ def _preserves_claim_citations(before, after):
 
 def _deduplicate_response(response):
     updates = {}
-    for field in ("main_topics", "conclusions", "resources", "tasks", "open_questions", "candidates"):
+    for field in _CLAIM_FIELDS:
         unique = {}
         for item in getattr(response, field):
             content = item if isinstance(item, str) else item.model_dump(exclude={"message_ids"})
@@ -311,7 +333,7 @@ def _validated_response(raw, group_id, allowed_ids):
         return list(dict.fromkeys(mid for mid in ids if mid in allowed_ids))
 
     updates = {"overview_message_ids": valid_ids(response.overview_message_ids)}
-    for field in ("main_topics", "conclusions", "resources", "tasks", "open_questions", "candidates"):
+    for field in _CLAIM_FIELDS:
         items = []
         for item in getattr(response, field):
             if isinstance(item, EvidenceItem | CandidateOutput):
@@ -331,7 +353,6 @@ class Summarizer:
 
     def _generate(
         self, *, system_prompt, user_prompt, group_id, allowed_ids, evidence,
-        required_ids=frozenset(), bounded_output=False,
     ):
         raw = self.ai.chat([
             {"role": "system", "content": system_prompt},
@@ -365,14 +386,66 @@ class Summarizer:
                 reject_response(raw)
                 raise ValueError("AI引用修复后仍缺少合法来源，未生成报告")
             response = repaired
-        if not required_ids.issubset(_evidence_ids(response, include_candidates=False)):
-            reject_response(raw)
-            raise ValueError("合并摘要遗漏了已验证的实质来源，未生成报告")
-        response = _deduplicate_response(response)
-        if bounded_output and len(response.model_dump_json()) > self.max_context_chars:
-            reject_response(raw)
-            raise ValueError("阶段完整摘要超过上下文预算，无法完整合并；请提高上下文上限后重试")
-        return response
+        return _deduplicate_response(response)
+
+    def _check_omissions(self, batch, draft, system_prompt, depth=0):
+        evidence = "\n".join(line.render() for line in batch)
+        ids = {line.message_id for line in batch}
+        prompt = (
+            f"群ID: {draft.group_id}\n"
+            "逐条对照本段原消息和已提取条目，只返回遗漏的实质事项。"
+            "重点核对单条公告、报名、原文中的时间和入口、更正、风险和独立讨论。"
+            "如果已有条目漏了时间或链接，可补充一条有来源的说明。"
+            "保留群内说法的归属与不确定性。不要改写或重复已有条目。"
+            "overview 留空，其他字段沿用结构，没有遗漏的字段返回空数组。\n"
+            f"已提取条目：\n{draft.model_dump_json()}\n本段原消息：\n{evidence}"
+        )
+        try:
+            return [self._generate(
+                system_prompt=system_prompt, user_prompt=prompt, group_id=draft.group_id,
+                allowed_ids=ids, evidence=evidence,
+            )]
+        except AIOutputLimit:
+            return [
+                result for half in _split_batch(batch, depth)
+                for result in self._check_omissions(half, draft, system_prompt, depth + 1)
+            ]
+
+    @staticmethod
+    def _assemble(group_id, parts):
+        fields = {name: [] for name in _CLAIM_FIELDS}
+        for label, part in parts:
+            for name in _CLAIM_FIELDS:
+                fields[name].extend(getattr(part, name))
+            if part.overview.strip() and not any(
+                part.overview.strip() == topic.summary.strip()
+                and set(part.overview_message_ids).issubset(topic.message_ids)
+                for topic in part.main_topics
+            ):
+                fields["main_topics"].append(Topic(
+                    topic=f"{label} 要点", summary=part.overview, message_ids=part.overview_message_ids,
+                ))
+        combined = _deduplicate_response(SummaryResponse(group_id=group_id, **fields))
+        # Only the entry-point preview is bounded. Full text and sources live in their sections.
+        highlights = []
+        for section in (combined.announcements, combined.main_topics, combined.resources):
+            if section:
+                indices = dict.fromkeys((0, len(section) // 2, len(section) - 1))
+                highlights = [section[i] for i in indices]
+                break
+        snippets, references = [], []
+        for item in highlights:
+            text = " ".join((getattr(item, "topic", "") or getattr(item, "text", "")
+                             or getattr(item, "title", "")).split())
+            if text:
+                snippets.append(text if len(text) <= 36 else text[:36] + "…")
+                references.extend(item.message_ids)
+        if snippets:
+            combined = combined.model_copy(update={
+                "overview": "本时段要点包括" + "、".join(snippets) + "。",
+                "overview_message_ids": list(dict.fromkeys(references)),
+            })
+        return combined
 
     def summarize(
         self,
@@ -401,88 +474,65 @@ class Summarizer:
         cleaned_text_by_index = dict(
             zip(cleaned.kept_indexes, cleaned.cleaned_lines, strict=True)
         )
-        contexts = _complete_contexts(local_messages, cleaned_text_by_index, self.max_context_chars)
-        if not contexts:
+        batches = list(_source_batches(
+            local_messages, cleaned_text_by_index, min(self.max_context_chars, _SOURCE_BATCH_CHARS),
+        ))
+        if not batches:
             raise ValueError("清洗后没有可用于摘要的消息")
-        deterministic = {
-            "links": cleaned.links,
-            "files": cleaned.files,
-            "todos": cleaned.todos,
-        }
+        deterministic = {"links": cleaned.links, "files": cleaned.files, "todos": cleaned.todos}
         report_date = window_start.astimezone(timezone).date().isoformat()
         system_prompt = build_system_prompt(category)
-        chunked = len(contexts) > 1
-        if chunked:
-            # Preserve candidates until all chronological evidence has been merged.
-            system_prompt = system_prompt.replace(
-                f"数量上限：{CANDIDATE_LIMITS.get(category, 1)} 条",
-                "本阶段暂不设候选数量上限，最终结果再统一筛选。",
-            )
-            system_prompt += (
-                "\n分块完整性规则：当前输入是按时间顺序排列的一部分。"
-                "保留全部有实质信息的话题、来源、分歧、待解问题及后续回答线索；"
-                "不得按重要性取前几条而丢弃独立实质内容。"
-                "同一原始消息可能连续分段，来源 ID 不变，不得猜测尚未收到的片段。"
-            )
+        timestamps = {message.msg_id: message.timestamp for message in local_messages}
+        parts = []
+        extracted_batches = 0
 
-        response = None
-        for context, ids in contexts:
-            user_prompt = build_user_prompt(
+        def extract(batch, segmented, depth=0):
+            nonlocal extracted_batches
+            evidence = "\n".join(line.render() for line in batch)
+            ids = {line.message_id for line in batch}
+            prompt = build_user_prompt(
                 group_id=group_id, group_name=group_name, category=category,
                 report_date=report_date, window_start=window_start.isoformat(),
                 window_end=window_end.isoformat(), message_count=len(ids),
-                source_message_count=len(set(message.msg_id for message in messages)),
-                discarded_message_count=cleaned.discarded_count, context=context,
-                # Sources themselves carry extracted values in chunk mode. Do not
-                # duplicate the whole archive in every bounded partial request.
-                deterministic={} if chunked else deterministic,
-                keywords=keywords, knowledge_base=knowledge_base,
-                context_truncated=False,
+                source_message_count=len(timestamps), discarded_message_count=cleaned.discarded_count,
+                context=evidence, deterministic={} if segmented else deterministic,
+                keywords=keywords, knowledge_base=knowledge_base, context_truncated=False,
             )
-            if chunked:
-                user_prompt = user_prompt.replace("数据质量: 上下文完整。", "数据质量: 当前分块完整；其余分块将按时间顺序合并。")
-            partial = self._generate(
-                system_prompt=system_prompt, user_prompt=user_prompt,
-                group_id=group_id, allowed_ids=set(ids), evidence=context,
-                bounded_output=chunked,
-            )
-            if response is None:
-                response = partial
-                continue
-            evidence = json.dumps(
-                [response.model_dump(), partial.model_dump()],
-                ensure_ascii=False, separators=(",", ":"),
-            )
-            if len(evidence) > self.max_context_chars:
-                raise ValueError("完整摘要的合并证据超过上下文预算；未截断，请提高上下文上限后重试")
-            merge_prompt = (
-                f"群ID: {group_id}\n"
-                "请将以下两个摘要按时间顺序合并，前者较早，后者较晚。"
-                "保留所有独立实质话题及其来源、参与者归属和真正分歧，语义去重；"
-                "不得使用固定条数或重要性排名删除实质内容。"
-                "后续回答、纠正或明确决定应更新较早状态：已回答的问题从 open_questions 移除，"
-                "在对应话题或结论中保留问题及回答的真实来源；未解决的分歧继续保留。"
-                "只能引用输入摘要实际携带的 message_ids，不能补入其他原始消息 ID，"
-                "不得把摘要当成新的外部核实。保留候选供最终统一筛选。"
-                "只返回相同结构的 JSON。\n待合并摘要（时间顺序）：\n" + evidence
-            )
-            response = self._generate(
-                system_prompt=system_prompt, user_prompt=merge_prompt, group_id=group_id,
-                allowed_ids=_evidence_ids(response) | _evidence_ids(partial), evidence=evidence,
-                required_ids=_evidence_ids(response, include_candidates=False) | _evidence_ids(partial, include_candidates=False),
-                bounded_output=True,
-            )
-        limit = CANDIDATE_LIMITS.get(category, 1)
-        response = response.model_copy(update={"candidates": response.candidates[:limit]})
-        included_ids = tuple(dict.fromkeys(mid for _, ids in contexts for mid in ids))
+            if segmented:
+                prompt = prompt.replace("数据质量: 上下文完整。", (
+                    "数据质量: 当前是按时间排列的分段。其他段会另行整理，"
+                    "同一条长消息可能分段，引用仍用原消息 ID。"
+                ), 1)
+            try:
+                draft = self._generate(
+                    system_prompt=system_prompt, user_prompt=prompt,
+                    group_id=group_id, allowed_ids=ids, evidence=evidence,
+                )
+            except AIOutputLimit:
+                for half in _split_batch(batch, depth):
+                    extract(half, True, depth + 1)
+                return
+            extracted_batches += 1
+            start = timestamps[batch[0].message_id].strftime("%m-%d %H:%M")
+            end = timestamps[batch[-1].message_id].strftime("%m-%d %H:%M")
+            label = start if start == end else f"{start}–{end}"
+            parts.append((label, draft))
+            if segmented:
+                parts.extend((label, result) for result in self._check_omissions(batch, draft, system_prompt))
+
+        for batch in batches:
+            extract(batch, len(batches) > 1)
+        response = parts[0][1] if extracted_batches == 1 else self._assemble(group_id, parts)
+        included_ids = tuple(dict.fromkeys(line.message_id for batch in batches for line in batch))
         source_ids = {message.msg_id for message in messages}
         return SummaryResult(
             response=response,
             deterministic=deterministic,
-            context_chars=sum(len(context) for context, _ in contexts),
+            context_chars=sum(sum(len(line.render()) for line in batch) + len(batch) - 1 for batch in batches),
             context_truncated=False,
             source_messages=len(source_ids),
             included_messages=len(included_ids),
             discarded_messages=len(source_ids - set(included_ids)),
             included_message_ids=included_ids,
+            segment_count=extracted_batches,
         )
