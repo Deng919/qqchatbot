@@ -70,7 +70,9 @@ def test_generation_progress_visible_during_ai_and_recovers_result(reading_clien
 
 
 def test_busy_daily_rejects_a_new_submission_before_creating_progress(reading_client):
-    client, _, _ = reading_client
+    from qq_digest.storage_files import activity_lock
+
+    client, _, config = reading_client
     login(client)
     generation_id = str(uuid4())
     payload = dict(group_ids=[11], start_date='2026-09-02', end_date='2026-09-02', generation_id=generation_id)
@@ -80,6 +82,11 @@ def test_busy_daily_rejects_a_new_submission_before_creating_progress(reading_cl
         assert response.json()['detail'] == {
             'code': 'summary_busy', 'message': '自动日报正在运行', 'active': ['daily'],
         }
+    with activity_lock(config.data_dir):
+        response = client.post('/api/summaries', json=payload)
+        assert response.status_code == 409
+        assert response.json()['detail']['code'] == 'summary_busy'
+        assert response.json()['detail']['active'] == ['external']
     assert client.get('/api/summaries/progress').json()['generation'] is None
 
 

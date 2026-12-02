@@ -77,6 +77,11 @@ const base={generation_id:'abc',scope:{group_ids:[11,22,33,44,55,66,77,88,99],st
   summaryFinishProgress('next',{...result,status:'success'},base.scope);
   requests.at(-1).resolve({generation:{...base,generation_id:'next'}});await stale;
   assert.equal(node('summary-progress-bar').value,9,'older running poll must not overwrite POST completion');
+  summaryProgressId='submitting';summaryProgressFinished=null;summaryGenerationBusy=true;summarySubmissionPending=true;
+  const premature=summaryPollProgress('submitting');requests.at(-1).reject(Object.assign(new Error('已不存在'),{status:404}));await premature;
+  assert.equal(summaryGenerationBusy,true,'a missing progress entry while the POST is in flight is not a failure');
+  assert.equal(summaryProgressFinished,null);
+  summarySubmissionPending=false;
   summaryProgressId='missing';summaryProgressFinished=null;summaryGenerationBusy=true;summaryProgressScope=base.scope;
   summaryDrawProgress(base);const missing=summaryPollProgress('missing');requests.at(-1).reject(Object.assign(new Error('已不存在'),{status:404}));await missing;
   assert.equal(summaryGenerationBusy,false);

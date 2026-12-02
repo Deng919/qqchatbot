@@ -72,7 +72,7 @@
     document.getElementById('range-preview-groups').textContent='';document.getElementById('range-preview-actions').textContent='';
     clearTimeout(rangePreviewTimer);rangePreviewTimer=setTimeout(refreshRangePreview,200);
   }
-  function setRangeBusy(busy) { rangeBusy = busy; document.getElementById('range-summary-fields').disabled = busy; var button = document.getElementById('range-submit-btn'); button.disabled = busy; button.textContent = busy ? '摘要生成中...' : '开始生成'; }
+  function setRangeBusy(busy) { rangeBusy = busy; document.getElementById('range-summary-fields').disabled = busy; var button = document.getElementById('range-submit-btn'); button.disabled = busy; button.textContent = !busy ? '开始生成' : summaryGenerationWaiting ? '等待空闲…' : '摘要生成中...'; }
   function rangeResultMessage(data) { return '生成 ' + formatNumber(data.created_reports.length) + ' 份，复用 ' + formatNumber(data.reused_reports.length) + ' 份，跳过 ' + formatNumber(data.skipped_groups.length) + ' 个群，失败 ' + formatNumber(data.failed_groups.length) + ' 个群'; }
   function renderSummaryOutcome(data,scope){
     var start=scope.start_date,end=scope.end_date,groupIds=scope.group_ids;
@@ -91,11 +91,13 @@
     if(!rangePreviewData||!rangePreviewData.total_messages||rangePreviewKey!==rangeScopeKey()){document.getElementById('range-preview-status').textContent='请先确认所选范围有本地消息，再开始生成。';return;}
     var scope={group_ids:groupIds,start_date:start,end_date:end},identifier=summaryNewGenerationId();
     if(!beginSummaryGeneration('正在生成 '+groupIds.length+' 个群的摘要：'+start+' 至 '+end+'。',identifier,scope))return;
+    rangeFormDirty=true;
     setRangeBusy(true);
     sendSummaryGeneration(scope,identifier);
   }
   function showSummaryWaiting(scope,identifier,reason) {
     summaryGenerationWaiting=true;
+    setRangeBusy(true);
     clearTimeout(summaryProgressTimer);
     document.getElementById('summary-generation-progress').hidden=true;
     document.getElementById('range-generation-progress').hidden=true;
@@ -118,6 +120,7 @@
     summaryProgressTimer=setTimeout(function(){
       if(identifier!==summaryProgressId||!summaryGenerationWaiting)return;
       summaryGenerationWaiting=false;
+      setRangeBusy(true);
       summaryShowResult('正在重新提交原来的摘要范围…','running');
       summaryDrawProgress({status:'running',stage:'preparing',completed:0,total:scope.group_ids.length,
         counts:{created:0,reused:0,skipped:0,failed:0},elapsed_seconds:0});
