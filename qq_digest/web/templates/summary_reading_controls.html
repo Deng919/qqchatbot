@@ -1,8 +1,8 @@
-<section id="summary-reading-controls" aria-label="摘要阅读条件">
+<section id="summary-reading-controls" data-latest="{{ latest_period.end_date if latest_period else '' }}" data-start="{{ latest_period.start_date if latest_period else '' }}" aria-label="摘要阅读条件">
   <div class="summary-date-shortcuts" role="group" aria-label="日期快捷选择">
     <button class="btn btn-sm" type="button" data-summary-days="today" onclick="summarySetDates('today')">今天</button>
     <button class="btn btn-sm" type="button" data-summary-days="week" onclick="summarySetDates('week')">最近七天</button>
-    <button class="btn btn-sm" id="summary-all-dates" type="button" onclick="summaryAllDates()">历史摘要</button>
+    <button class="btn btn-sm" id="summary-all-dates" type="button" onclick="summaryAllDates()">全部日期</button>
     <button class="btn btn-sm" id="summary-return-reading" type="button" onclick="summaryReturnToReading()" hidden>返回之前阅读</button>
   </div>
   <details class="inbox-filter-details"><summary id="summary-scope-label">群聊与日期</summary>
@@ -14,16 +14,9 @@
     <button class="btn" type="button" onclick="clearReportFilters()">清除筛选</button>
   </div>
   </details>
-  <div class="summary-view-bar">
-    <div class="summary-view-tabs" role="group" aria-label="阅读方式">
-      <button class="btn" id="summary-points-tab" type="button" aria-pressed="true" onclick="summarySetView('points')">摘要仪表盘</button>
-      <button class="btn" id="summary-groups-tab" type="button" aria-pressed="false" onclick="summarySetView('groups')">按群阅读</button>
-      <button class="btn" id="summary-manage-tab" type="button" aria-pressed="false" onclick="summarySetView('manage')">管理报告</button>
-    </div>
-  </div>
   <div class="summary-feed-tools" id="summary-feed-tools">
-    <div class="field"><label for="summary-read-filter">要点范围</label><select id="summary-read-filter" onchange="summaryFilterPoints()"><option value="all">全部要点</option><option value="unread">未读要点</option><option value="new">上次打开后新增</option></select></div>
-    <label class="inbox-page-search" for="inbox-page-query"><span>⌕</span><input id="inbox-page-query" type="search" placeholder="筛选本页群聊" oninput="inboxFilterPage(this.value)" autocomplete="off"></label>
+    <div class="field"><label for="summary-read-filter">阅读状态</label><select id="summary-read-filter" onchange="summaryFilterPoints()"><option value="all">全部状态</option><option value="unread">只看未读</option><option value="new">上次打开后新增</option></select></div>
+    <label class="inbox-page-search" for="inbox-page-query"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="inbox-page-query" type="search" maxlength="120" placeholder="搜索简报" aria-label="搜索简报" oninput="briefReader.search(this.value)" autocomplete="off"></label>
   </div>
 </section>
 <section id="summary-run-result" data-refresh-region="content" class="summary-result" role="status" hidden><p id="summary-run-message"></p>

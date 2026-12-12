@@ -12,6 +12,8 @@ class TestNode {
 }
 global.document = {activeElement:null,createElement(tag){return new TestNode(tag);},getElementById(id){if(!nodes.has(id))nodes.set(id,new TestNode());return nodes.get(id);},querySelectorAll(){return [];}};
 global.escapeHtml=v=>String(v??'');global.toast=()=>{};
+const base = fs.readFileSync('qq_digest/web/templates/base.html','utf8');
+vm.runInThisContext(base.slice(base.indexOf('function formatMessageSender('),base.indexOf('function formatNumber(')));
 const reading = fs.readFileSync('qq_digest/web/templates/summary_reading_script.html','utf8');
 vm.runInThisContext(reading.slice(reading.indexOf('  function summaryNode('),reading.indexOf('  function summaryButton(')));
 vm.runInThisContext(reading.slice(reading.indexOf('  function summaryRenderMarkdown('),reading.indexOf('  function summaryReadDailyResults(')));

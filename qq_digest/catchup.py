@@ -17,6 +17,16 @@ from .report_revisions import ReportRevisionService
 
 _ITEM_KEY = re.compile(r"[0-9a-f]{64}\Z")
 _SECTIONS = {"通知与截止时间", "主要话题", "重要结论", "资源与链接", "任务或承诺", "未解决问题或争议"}
+_KINDS = {"通知与截止时间": "通知", "任务或承诺": "行动", "重要结论": "进展",
+          "未解决问题或争议": "待确认", "资源与链接": "资料", "主要话题": "讨论"}
+_BATCH_TITLE = re.compile(r"^\d\d-\d\d \d\d:\d\d(?:–\d\d-\d\d \d\d:\d\d)? 要点：")
+
+
+def _reading_rows(evidence):
+    facts = [item for item in evidence if item["section"] in _SECTIONS]
+    events = [item for item in evidence if item.get("event") and item["status"] == "cited"]
+    covered = {n for item in events for n in item["event"]["facts"]}
+    return events + [item for n, item in enumerate(facts, 1) if n not in covered]
 
 
 def report_item_key(kind, report_id, section, text, source_ids, occurrence):
@@ -63,7 +73,8 @@ class CatchupService:
                    date_to: str | None = None, group_id: int | None = None,
                    read_filter: str = "all", include_ranges: bool = False,
                    group_ids: list[int] | None = None,
-                   report_keys: list[str] | None = None,grouped: bool = False) -> dict:
+                   report_keys: list[str] | None = None, grouped: bool = False,
+                   brief: bool = False, focus: str = "all", query: str = "") -> dict:
         if scope not in {"since", "today", "week", "custom", "all"}:
             raise ValueError("补看范围无效")
         if scope == "all" and (date_from is not None or date_to is not None):
@@ -171,7 +182,10 @@ class CatchupService:
             except (OSError, UnicodeError, ValueError, TypeError, KeyError):
                 skipped_reports += 1
                 continue
-            selected = [item for item in evidence or [] if item["section"] in _SECTIONS]
+            selected = _reading_rows(evidence or [])
+            partial = ("events" in payload and len(selected) > 1
+                       and any(not item.get("event") for item in selected)
+                       and len({mid for item in selected for mid in item["source_ids"]}) > 1)
             if not selected:
                 selected = [item for item in evidence or [] if item["section"] == "今日概览"]
             duplicates: dict[str, int] = {}
@@ -192,6 +206,11 @@ class CatchupService:
                     "report_kind": report['report_kind'],
                     "date_label": report['report_date'] if report['start_date']==report['report_date'] else f"{report['start_date']} 至 {report['report_date']}",
                     "section": item["section"],
+                    "kind": item.get("event", {}).get("kind") or _KINDS.get(item["section"], "概览"),
+                    "previous_format": "events" not in payload,
+                    "unmerged": partial and not item.get("event"),
+                    **({"event": item["event"]} if item.get("event") else {}),
+                    **({"links": item["links"]} if item.get("links") else {}),
                     "text": item["text"],
                     "display_text": item.get("display_text", item["text"]),
                     "source_ids": source_ids,
@@ -201,6 +220,24 @@ class CatchupService:
                     "report_url": f"/reports?kind={report['report_kind']}&id={report['report_id']}",
                     "new": is_new,
                 })
+        if brief:
+            for item in items:
+                item["actionable"] = item["kind"] in {"通知", "行动"} or bool(item.get("event", {}).get("action"))
+            # Maintain date order. Within a day, prioritize changes that affect what to do.
+            items.sort(key=lambda item: (
+                not item["actionable"],
+                bool(_BATCH_TITLE.match(item["text"])),
+                item["kind"] != "进展",
+            ))
+            items.sort(key=lambda item: item["report_date"], reverse=True)
+            if focus == "action":
+                items = [item for item in items if item["actionable"]]
+            elif focus == "open":
+                items = [item for item in items if item["kind"] == "待确认"]
+            if query.strip():
+                term = query.strip().casefold()
+                items = [item for item in items if term in
+                         (item["group_name"] + " " + item["display_text"]).casefold()]
         keys = [item["key"] for item in items]
         read_keys: set[str] = set()
         for start in range(0, len(keys), 500):
@@ -218,6 +255,17 @@ class CatchupService:
             items = [item for item in items if not item["read"]]
         elif read_filter == "new":
             items = [item for item in items if item["new"]]
+        overview = {}
+        if brief and focus == "top" and not query.strip():
+            leads = {}
+            counts = {}
+            for item in items:
+                group = item["group_id"]
+                leads.setdefault(group, item)
+                counts[group] = counts.get(group, 0) + 1
+            if len(leads) > 1 and len(leads) < len(items):
+                overview = {"available_total": len(items)}
+                items = [dict(item, group_total=counts[group]) for group, item in leads.items()]
         point_total=len(items)
         if grouped:
             groups={}
@@ -228,6 +276,7 @@ class CatchupService:
             items=[{key:value for key,value in group.items() if key!='reports'}|{'report_count':len(group['reports'])} for group in groups.values()]
         total = len(items)
         return {
+            **overview,
             "items": items[(page - 1) * page_size:page * page_size],
             "total": total,
             "unread": unread,

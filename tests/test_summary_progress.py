@@ -114,6 +114,7 @@ def test_progress_counts_partial_failure_and_does_not_fake_completion():
 
 def test_disconnected_request_keeps_operation_owned_by_worker():
     import asyncio
+    from types import SimpleNamespace
     from fastapi import FastAPI
     from qq_digest.web.operations import OperationCoordinator
     from qq_digest.web.summary_generation_routes import add_summary_generation_routes, GenerationPayload
@@ -125,7 +126,8 @@ def test_disconnected_request_keeps_operation_owned_by_worker():
         assert release.wait(10)
         return result
     app = FastAPI()
-    add_summary_generation_routes(app, archive=None, config=object(), require_login=lambda: None,
+    archive = SimpleNamespace(summary_groups=lambda *, enabled_only: [GroupConfig(group_id=11, name='测试群')])
+    add_summary_generation_routes(app, archive=archive, config=object(), require_login=lambda: None,
                                  run_summary=worker, operations=coordinator)
     endpoint = next(r.endpoint for r in app.routes if r.path == '/api/summaries')
     async def scenario():

@@ -79,6 +79,33 @@ function mountRelatedMessages(host,options){
         load:function(page){return api('POST',options.url,{source_ids:options.sourceIds,expected_version:version,anchor_id:anchorId,direction:page.direction,cursor:page.cursor});}}).ready;
     }
     if(!data.messages.length)throw new Error('没有可用的关联消息');
+    if(options.showThread){
+      const thread=node('div','brief-thread');
+      const back=node('button','btn btn-sm','返回引用原话');
+      back.type='button';back.hidden=true;
+      host.insertBefore(thread,context);host.insertBefore(back,context);
+      back.onclick=function(){
+        destroyMessageContext(context);context.textContent='';
+        thread.hidden=false;back.hidden=true;
+        if(thread.opener)thread.opener.focus();
+      };
+      data.messages.forEach(function(message){
+        const row=node('article','brief-quote');
+        const time=new Date(message.timestamp).toLocaleString('zh-CN',{
+          month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'
+        });
+        row.append(node('div','brief-quote-by',formatMessageSender(message)+' · '+time));
+        row.append(node('p','',message.text||'这条消息没有可显示的文字'));
+        const open=node('button','brief-context','查看前后文');
+        open.type='button';
+        open.onclick=function(){
+          thread.opener=open;thread.hidden=true;back.hidden=false;
+          back.focus();showContext(message.msg_id);
+        };
+        row.append(open);thread.append(row);
+      });
+      return;
+    }
     return showContext(data.messages[0].msg_id);
   }).catch(function(error){if(!current())return;host.textContent='';status.textContent='关联消息读取失败：'+error.message;host.appendChild(status);
     var retry=node('button','btn btn-sm','重试');retry.type='button';retry.onclick=function(){retry.disabled=true;load();};host.appendChild(retry);

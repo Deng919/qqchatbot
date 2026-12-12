@@ -20,7 +20,7 @@ TEMPLATES = (
     "base.html", "appearance.html", "appearance_control.html", "workspace_history.html", "candidates.html", "collect.html",
     "dashboard.html", "failures.html", "groups.html", "login.html", "reports.html", "search.html",
     "settings.html", "summary_reading_controls.html", "summary_reading_style.html",
-    "summary_reading_script.html",
+    "summary_reading_script.html", "brief_reader.html", "brief_style.html",
     "inbox_workspace_style.html", "inbox_reading_script.html", "summary_deck_motion.html",
     "secondhand.html", "secondhand_script.html",
     "summary_generation_script.html",

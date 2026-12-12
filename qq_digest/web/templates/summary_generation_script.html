@@ -24,7 +24,8 @@
     return {start: localDateValue(start), end: localDateValue(today)};
   }
   function rangeTimeMode(start,end,dates){return start===dates.end&&end===dates.end?'today':start===dates.start&&end===dates.end?'week':'custom';}
-  function openRangeSummary() {
+  function openRangeSummary(useReadingScope) {
+    if(useReadingScope===true&&!summaryGenerationBusy&&!rangeBusy)rangeFormDirty=false;
     rangeOpener = document.activeElement; var dates = recentWeekDates();
     if(!rangeInitialized||(!rangeFormDirty&&!summaryGenerationBusy&&!rangeBusy)){
       rangeInitialized=true;rangePreferredGroup=document.getElementById('report-group').value;

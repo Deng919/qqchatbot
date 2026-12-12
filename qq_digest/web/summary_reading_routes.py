@@ -46,6 +46,8 @@ def add_summary_reading_routes(app, *, archive, config, require_login):
         page_size: int = Query(30, ge=1, le=100),
         report_keys: list[str] | None = Query(None),
         grouped: bool = False, all_dates: bool = False,
+        brief: bool = False, focus: Literal["top", "all", "action", "open"] = "all",
+        q: str = Query("", max_length=120),
     ):
         try:
             return await asyncio.to_thread(
@@ -54,6 +56,7 @@ def add_summary_reading_routes(app, *, archive, config, require_login):
                 page=page, page_size=page_size,
                 include_ranges=True,group_ids=group_ids,
                 report_keys=report_keys,grouped=grouped,
+                brief=brief, focus=focus, query=q,
             )
         except ValueError as exc:
             raise HTTPException(422, detail=str(exc)) from exc

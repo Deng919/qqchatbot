@@ -105,6 +105,7 @@ def render_markdown(
     date_label: str = "日期",
     announcements: Sequence[Mapping[str, object]] = (),
     generation_note: str = "",
+    events: Sequence[Mapping[str, object]] = (),
 ) -> str:
     def bullets(items: list[str]) -> list[str]:
         return [f"- {item}" for item in items if item.strip()]
@@ -148,10 +149,19 @@ def render_markdown(
         len(topics) == 1
         and overview.strip() in topic_line(topics[0])
     )
-    if overview.strip() and not repeated_overview:
+    if overview.strip() and not repeated_overview and not events:
         lines.extend(["", "## 今日概览", cite_line(overview.strip(), overview_source_ids)])
     if generation_note:
         lines.extend(["", generation_note])
+
+    if events:
+        lines.extend(["", "## 事件简报"])
+        for event in events:
+            content = f"**{event['title']}**：{event['body']}"
+            if event.get("action"):
+                content += " " + str(event["action"])
+            lines.append("- " + cite_line(" ".join(content.splitlines()), event["message_ids"]))
+        lines.extend(["", "## 分项记录"])
 
     for title, items in (
         ("通知与截止时间", [statement_line(item) for item in announcements]),

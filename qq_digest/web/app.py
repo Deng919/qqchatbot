@@ -516,11 +516,24 @@ def create_app(
     # ------------------------------------------------------------------
     # Pages
     # ------------------------------------------------------------------
+    def latest_reading_period():
+        with archive.read_snapshot() as reader:
+            return reader.connection.execute("""
+                SELECT start_date, end_date FROM (
+                  SELECT group_id, report_date AS start_date, report_date AS end_date FROM reports
+                  UNION ALL SELECT group_id, start_date, end_date FROM manual_reports
+                ) AS r JOIN groups USING(group_id)
+                WHERE NOT EXISTS (SELECT 1 FROM market_groups m WHERE m.group_id=r.group_id)
+                ORDER BY end_date DESC, start_date DESC LIMIT 1
+            """).fetchone()
+
+    @app.get("/reports")
     @app.get("/")
     async def dashboard(request: Request):
         if not cookie.verify(request.cookies.get("qq_digest_session")):
             return RedirectResponse("/login", status_code=303)
-        return templates.TemplateResponse(request, "reports.html", {})
+        latest = await asyncio.to_thread(latest_reading_period)
+        return templates.TemplateResponse(request, "reports.html", {"latest_period": latest})
 
     @app.get("/overview")
     async def overview_page(request: Request):
@@ -539,12 +552,6 @@ def create_app(
         if not cookie.verify(request.cookies.get("qq_digest_session")):
             return RedirectResponse("/login", status_code=303)
         return templates.TemplateResponse(request, "collect.html", {})
-
-    @app.get("/reports")
-    async def reports_page(request: Request):
-        if not cookie.verify(request.cookies.get("qq_digest_session")):
-            return RedirectResponse("/login", status_code=303)
-        return templates.TemplateResponse(request, "reports.html", {})
 
     @app.get("/catchup")
     async def catchup_page(request: Request):

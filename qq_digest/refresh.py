@@ -603,6 +603,9 @@ def _track_source_refresh(function):
                 _record_source_refresh(Path(output_dir), started, error_code=_category(str(exc)))
             raise
         if not result.success and isinstance(output_dir, (str, Path)):
+            # Checking a missing, read-only source during setup must not create it.
+            if str(kwargs.get("qq_number")) in {"", "0"} and not Path(output_dir).is_dir():
+                return result
             # Only the allowlisted category is persisted; no paths or errors.
             _record_source_refresh(Path(output_dir), started,
                                    error_code=_category(' '.join([result.message, *result.errors])))

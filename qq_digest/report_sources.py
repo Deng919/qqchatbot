@@ -7,8 +7,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
 
 from .sender_identity import sender_fields
+from .preprocessing import is_internal_qq_url, normalize_url
+
+
+def source_urls(text):
+    """Only web destinations actually present in the cited message may become links."""
+    for match in re.findall(r'''https?://[^\s<>()"'，。！？；、【】「」]+''', text):
+        url = normalize_url(match)
+        try:
+            parts = urlsplit(url)
+            if (parts.hostname and not parts.username and not parts.password and "\\" not in url
+                    and not is_internal_qq_url(url)):
+                _ = parts.port
+                yield url
+        except ValueError:
+            continue
 
 
 _PROTECTED_TEXT = re.compile(r"https?://[^\s，。；、！？]+|`[^`\n]*`|「[^」\n]*」|『[^』\n]*』")
@@ -111,6 +127,30 @@ def extract_report_sources(payload: dict[str, Any]) -> list[dict[str, object]] |
     for row in payload.get("open_questions", []):
         add("未解决问题或争议", row.get("text") if isinstance(row, dict) else row,
             row.get("message_ids") if isinstance(row, dict) else [])
+    facts = [item for item in items if item["section"] != "今日概览"]
+    used = set()
+    events = payload.get("events")
+    for event in events if isinstance(events, list) else ():
+        if not isinstance(event, dict):
+            continue
+        indexes = event.get("facts")
+        if (not isinstance(indexes, list) or not indexes or
+                any(type(i) is not int or i < 1 or i > len(facts) or i in used for i in indexes)):
+            continue
+        title, body, action = (event.get(key, "") for key in ("title", "body", "action"))
+        if (not all(isinstance(s, str) for s in (title, body, action)) or not title or not body
+                or event.get("kind") not in ("通知", "进展", "待确认", "资料", "讨论")):
+            continue
+        ids = event.get("message_ids")
+        if not isinstance(ids, list) or any(
+            not any(mid in ids for mid in facts[i-1]["source_ids"]) for i in indexes
+        ):
+            continue
+        add("事件简报", f"{title}：{body}" + ("\n" + action if action else ""), ids)
+        items[-1]["event"] = {key: event.get(key, "") for key in ("title", "body", "action", "kind")}
+        items[-1]["event"]["facts"] = indexes
+        items[-1]["event"]["links"] = event.get("links", [])
+        used.update(indexes)
     return items
 
 
@@ -135,7 +175,12 @@ def load_verified_report_sources(
     if not ids:
         return items
     rows = []
+    need_links = include_speakers and any(
+        "http" in item["text"] or item.get("event", {}).get("links") for item in items
+    )
     columns = "msg_id, timestamp, sender_qq, content_json" if include_speakers else "msg_id, timestamp"
+    if need_links:
+        columns += ", text"
     for offset in range(0, len(ids), 500):
         batch = ids[offset:offset + 500]
         placeholders = ",".join("?" for _ in batch)
@@ -146,6 +191,7 @@ def load_verified_report_sources(
     local_timezone = ZoneInfo(timezone_name)
     valid_ids: set[str] = set()
     names = {}
+    destinations = {}
     for row in rows:
         try:
             timestamp = datetime.fromisoformat(row["timestamp"])
@@ -158,11 +204,33 @@ def load_verified_report_sources(
             valid_ids.add(row["msg_id"])
             if include_speakers and (name := sender_fields(row).get("sender_name")):
                 names[row["msg_id"]] = name
+            if need_links:
+                destinations[row["msg_id"]] = set(source_urls(row["text"] or ""))
     for item in items:
+        if item.get("event") and not valid_ids.issuperset(item["source_ids"]):
+            # Missing even one correction can reverse the meaning of a combined event.
+            item["source_ids"] = []
         item["source_ids"] = [source_id for source_id in item["source_ids"] if source_id in valid_ids]
         item["status"] = "cited" if item["source_ids"] else "unverified"
         if include_speakers:
             speakers = {msg_id: names[msg_id] for msg_id in item["source_ids"] if msg_id in names}
             item["source_speakers"] = speakers
             item["display_text"] = quote_report_speakers(item["text"], speakers.values())
+            if event := item.get("event"):
+                for field in ("title", "body", "action"):
+                    event[field] = quote_report_speakers(event[field], speakers.values())
+                links = event.pop("links")
+                item["links"] = [
+                    {"url": link["url"], "label": link["label"]}
+                    for link in (links if isinstance(links, list) else [])
+                    if isinstance(link, dict) and isinstance(link.get("label"), str)
+                    and isinstance(link.get("url"), str) and link.get("message_id") in item["source_ids"]
+                    and link["url"] in destinations[link["message_id"]]
+                ]
+            elif "http" in item["text"]:
+                item["links"] = [
+                    {"url": url, "label": urlsplit(url).hostname}
+                    for url in dict.fromkeys(source_urls(item["text"]))
+                    if any(url in destinations[mid] for mid in item["source_ids"])
+                ]
     return items

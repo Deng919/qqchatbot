@@ -73,7 +73,11 @@
       var node=document.getElementById('workspace-status'),warning=data.latest_job_status==='failed'||data.latest_job_status==='partial_success'||data.latest_daily_status==='failed'||data.latest_daily_status==='partial_success'||data.failed_notifications>0||(data.daily_coverage&&data.daily_coverage.status==='limited');
       node.textContent=(data.last_sync_at?'最近更新 '+new Date(data.last_sync_at).toLocaleString('zh-CN'):'尚未更新消息')+(warning?' · 有异常 · 查看运行记录':' · 查看运行记录');
       node.toggleAttribute('data-warning',warning);
-    }).catch(function(){document.getElementById('workspace-status').textContent='运行状态读取失败 · 查看运行记录';});
+    }).catch(function(){
+      const node=document.getElementById('workspace-status');
+      node.toggleAttribute('data-warning',true);
+      node.textContent='运行状态读取失败 · 查看运行记录';
+    });
   }
   loadWorkspaceStatus();
 </script>

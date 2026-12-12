@@ -41,7 +41,7 @@
         if(!current())return;
         var item=data.items.find(function(point){return point.key===reference.key;});
         if(!item){if(data.items.length&&data.page*data.page_size<data.total)return load(page+1);throw new Error('这条要点已不存在或暂时不可用');}
-        var at=inboxItems.findIndex(function(point){return point.key===item.key;});if(at<0)inboxItems.push(item);else inboxItems[at]=item;
+        var at=inboxItems.findIndex(function(point){return point.key===item.key;});if(at<0){item.detailOnly=true;inboxItems.push(item);}else inboxItems[at]=item;
         inboxMobileOpen=open;inboxSelectPoint(item.key,false,open&&!summaryDetailActive);summarySave();
       });
     }
@@ -63,6 +63,7 @@
     var groupLabel=!group?'全部群聊':group==='__empty__'?'请选择群聊':ids.length>1?'已选 '+ids.length+' 个群':option?option.textContent:'群 '+group;
     document.getElementById('summary-scope-label').textContent='群聊与日期 · '+groupLabel+' · '+(!from&&!to?'全部日期':from===to?from:(from||'不限')+' 至 '+(to||'不限'));
     document.querySelectorAll('[data-summary-days]').forEach(function(b){var active=b.dataset.summaryDays==='today'?from===dates.end&&to===dates.end:from===dates.start&&to===dates.end;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
+    if(typeof briefReader!=='undefined')briefReader.sync(groupLabel,from,to);
     if(typeof inboxApplyView==='function')inboxApplyView();
   }
   function summaryCancelDetail(){if(typeof inboxClearSelection==='function')inboxClearSelection(true);summaryNavigationToken++;summaryPointToken++;reportLoadToken++;closeReport();if(!document.getElementById('summary-source-panel').hidden)summaryCloseSource();}
@@ -80,8 +81,8 @@
     document.getElementById('report-from').value=saved.from;document.getElementById('report-to').value=saved.to;document.getElementById('report-kind').value=saved.kind;document.getElementById('summary-read-filter').value=saved.read;
     summaryPointPage=saved.pointPage;reportPage=saved.reportPage;summarySinceRevision++;summarySince=saved.since;summaryExpanded=saved.expanded||{};summaryPendingScroll=saved.scroll;summaryPointToken++;reportLoadToken++;refreshDateHints();summaryApplyView();summarySave();loadReports();
   }
-  function summaryFilterPoints() { summaryHistoryPush();summaryCancelDetail();summaryPointPage=1;summarySave();summaryLoadPoints(); }
-  function summaryChangePage(step) { summaryHistoryPush();summaryCancelDetail();if(summaryView==='points'){summaryPointPage+=step;summaryLoadPoints();}else{reportPage+=step;loadReports();}summarySave(); }
+  function summaryFilterPoints() { summaryHistoryPush();summaryCancelDetail();summaryPointPage=1;summaryApplyView();summarySave();summaryLoadPoints(); }
+  function summaryChangePage(step) { summaryHistoryPush();summaryCancelDetail();if(summaryView==='points'){summaryPointPage+=step;summaryScrollTo(0);summaryLoadPoints();}else{reportPage+=step;loadReports();}summarySave(); }
   function summaryPages(data) {
     var page=data.page,total=data.total,limit=data.page_size,max=Math.max(1,Math.ceil(total/limit));
     document.getElementById('summary-reading-pages').hidden=total<=limit;
@@ -114,12 +115,15 @@
     if((!!state.from!==!!state.to)||state.from>state.to){summaryShowResult('请选择完整的日期范围，开始日期不能晚于结束日期。','failed');if(!host.children.length)host.textContent='请选择有效日期后重试。';document.getElementById('summary-reading-pages').hidden=true;return;}
     if(keepScroll)summaryPendingScroll=summaryScrollPosition();
     host.setAttribute('aria-busy','true');
-    var singleGroup=!!state.group&&!state.group.includes(',');
+    var brief=typeof briefReader!=='undefined'&&briefReader.active();
+    var singleGroup=brief||(!!state.group&&!state.group.includes(','));
     if(!singleGroup&&typeof inboxBeginDashboard==='function')inboxBeginDashboard();
     var p=new URLSearchParams({read_filter:state.read,page:String(summaryPointPage)});
+    if(brief)briefReader.params(p);
     if(!singleGroup)p.set('grouped','true');if(!state.from&&!state.to)p.set('all_dates','true');else{p.set('date_from',state.from);p.set('date_to',state.to);}summaryGroupParams(p,state.group);summaryReportKeyParams(p);if(summarySince)p.set('since',summarySince);
     api('GET','/api/summary-reading?'+p.toString()).then(function(data){
-      if(token===summaryPointToken&&summaryView==='points'&&data.grouped&&data.total===1){
+      if(token===summaryPointToken&&summaryView==='points'&&data.grouped&&data.total===1&&
+          !(keepScroll&&typeof inboxDashboardActive!=='undefined'&&inboxDashboardActive)){
         singleGroup=true;p.delete('grouped');
         return api('GET','/api/summary-reading?'+p.toString());
       }
@@ -129,6 +133,7 @@
       if(keepScroll)summaryPendingScroll=summaryScrollPosition();
       var last=Math.max(1,Math.ceil(data.total/data.page_size));if(summaryPointPage>last){summaryPointPage=last;return summaryLoadPoints(keepScroll);}
       document.getElementById('summary-reading-count').textContent=data.grouped?'当前筛选 '+data.total+' 个群 · '+data.point_total+' 条要点':'当前筛选 '+data.total+' 条要点 · 此日期和群范围有 '+data.unread+' 条未读';
+      if(brief)briefReader.describe(data);
       var warning=document.getElementById('summary-reading-warning');warning.hidden=!data.skipped_reports;warning.textContent=data.skipped_reports+' 份摘要文件缺失或无法读取，未纳入阅读。';
       if(data.grouped&&typeof inboxRenderDashboard==='function'){inboxRenderDashboard(data);summaryPages(data);summarySave();summaryRestoreScroll();return;}
       host.textContent='';
@@ -177,7 +182,9 @@
     document.getElementById('summary-source-scope').textContent=item.group_name+' · '+(item.date_label||item.report_date);
     document.getElementById('summary-source-choices').textContent='';
     var token=++summarySourceToken,host=document.getElementById('summary-source-messages');
+    document.getElementById('summary-source-panel').scrollTop=0;
     mountRelatedMessages(host,{groupId:item.group_id,sourceIds:item.source_ids,version:item.current_version,
+      showThread:typeof briefReader!=='undefined'&&briefReader.active(),
       url:'/api/reports/'+(item.report_kind||'daily')+'/'+item.report_id+'/related-messages',
       isCurrent:function(){return token===summarySourceToken&&!document.getElementById('summary-source-panel').hidden;}});
     document.getElementById('summary-source-close').focus();
@@ -195,6 +202,15 @@
       var bullet=line.match(/^\s*[-*]\s+(.+)$/);if(bullet){if(paragraph.length)flush();if(!list){list=summaryNode('ul','');host.appendChild(list);}list.appendChild(summaryNode('li','',bullet[1]));return;}
       if(!line.trim()){flush();return;}if(list)list=null;paragraph.push(line);
     });flush();
+    const records = Array.from(host.children).find(n => n.tagName === 'H3' && n.textContent === '分项记录');
+    if (records) {
+      const detail = summaryNode('details', 'summary-report-section');
+      detail.appendChild(summaryNode('summary', '', '查看分项记录'));
+      while (records.nextElementSibling && records.nextElementSibling.textContent !== '数据范围') {
+        detail.appendChild(records.nextElementSibling);
+      }
+      records.replaceWith(detail);
+    }
     var sections = new Set(['通知与截止时间', '主要话题', '重要结论', '资源与链接', '任务或承诺', '未解决问题或争议']);
     Array.from(host.children).forEach(function(heading) {
       if (heading.tagName !== 'H3' || !sections.has(heading.textContent)) return;
@@ -208,7 +224,7 @@
     });
   }
   function summaryReadDailyResults(data) { closeReport();document.getElementById('summary-read-filter').value='all';document.getElementById('report-group').value='';var day=data.report_date;if(/^\d{4}-\d{2}-\d{2}$/.test(day||'')){document.getElementById('report-from').value=day;document.getElementById('report-to').value=day;refreshDateHints();}else{var dates=recentWeekDates();document.getElementById('report-from').value=dates.start;document.getElementById('report-to').value=dates.end;refreshDateHints();}summarySetView('points');filterReports();document.getElementById('summary-points').scrollIntoView({block:'start',behavior:'instant'}); }
-  function summaryReadRangeResults(start,end,groups,keys) { if(!Array.isArray(keys)||!keys.length||keys.some(function(key){return !/^(daily|range):[1-9][0-9]*$/.test(key);})){summaryShowResult('本次摘要标识不可用，请从运行记录核对。','failed');return;} var before=summaryValues();if(!summaryPreviousReading||!summaryGeneratedReading||before.group!==summaryGeneratedReading.group||before.from!==summaryGeneratedReading.from||before.to!==summaryGeneratedReading.to){summaryPreviousReading=JSON.parse(JSON.stringify(before));}summaryGeneratedReading={group:groups.join(','),from:start,to:end,keys:Array.from(new Set(keys))};document.getElementById('report-kind').value='all';document.getElementById('summary-read-filter').value='all';document.getElementById('report-from').value=start;document.getElementById('report-to').value=end;summarySelectGroups(groups.map(String));summaryView='points';refreshDateHints();filterReports(true);closeRangeSummary(); }
+  function summaryReadRangeResults(start,end,groups,keys) { if(!Array.isArray(keys)||!keys.length||keys.some(function(key){return !/^(daily|range):[1-9][0-9]*$/.test(key);})){summaryShowResult('本次摘要标识不可用，请从运行记录核对。','failed');return;} var before=summaryValues();if(!summaryPreviousReading||!summaryGeneratedReading||before.group!==summaryGeneratedReading.group||before.from!==summaryGeneratedReading.from||before.to!==summaryGeneratedReading.to){summaryPreviousReading=JSON.parse(JSON.stringify(before));}summaryGeneratedReading={group:groups.join(','),from:start,to:end,keys:Array.from(new Set(keys))};document.getElementById('report-kind').value='all';document.getElementById('summary-read-filter').value='all';document.getElementById('report-from').value=start;document.getElementById('report-to').value=end;summarySelectGroups(groups.map(String));summaryView='points';summaryExpanded={};refreshDateHints();filterReports(true);closeRangeSummary(); }
   function summaryRefreshGroups(){
     return api('GET','/api/groups?scope=summary').then(function(data){
       var select=document.getElementById('report-group'),current=select.value,eligible=new Set(data.groups.map(function(g){return String(g.group_id);}));
@@ -227,7 +243,10 @@
     var saved=(history.state&&history.state.qqDigestReading)||summarySaved||{},url=new URLSearchParams(location.search),dates=recentWeekDates(),navigationToken=summaryNavigationToken,sinceRevision=summarySinceRevision;
     summaryPreviousReading=saved.previousReading||null;summaryGeneratedReading=saved.generatedReading||null;var point=saved.point;summaryPointReference=point&&typeof point.key==='string'&&Number.isSafeInteger(Number(point.group_id))&&Number(point.group_id)!==0&&['daily','range'].includes(point.report_kind)&&Number.isSafeInteger(Number(point.report_id))&&Number(point.report_id)>0?{key:point.key,group_id:Number(point.group_id),report_kind:point.report_kind,report_id:Number(point.report_id)}:null;
     summaryView=url.get('view')||saved.view||'points';if(!['points','groups','manage'].includes(summaryView))summaryView='points';
-    document.getElementById('report-from').value=url.has('date_from')?url.get('date_from'):(saved.from!==undefined?saved.from:dates.end);document.getElementById('report-to').value=url.has('date_to')?url.get('date_to'):(saved.to!==undefined?saved.to:dates.end);
+    var useLatest=typeof briefReader!=='undefined' && !url.has('date_from') && !url.has('date_to') &&
+      !url.has('generate') && !url.has('group_id') && !url.has('group_ids') && briefReader.latest;
+    document.getElementById('report-from').value=url.get('date_from') ?? saved.from ?? (useLatest ? briefReader.start : dates.end);
+    document.getElementById('report-to').value=url.get('date_to') ?? saved.to ?? (useLatest ? briefReader.latest : dates.end);
     if(url.get('all_dates')==='true'){document.getElementById('report-from').value='';document.getElementById('report-to').value='';}
     document.getElementById('report-kind').value=url.get('report_kind')||saved.kind||'all';document.getElementById('summary-read-filter').value=url.get('read')||saved.read||'all';if(!document.getElementById('summary-read-filter').value)document.getElementById('summary-read-filter').value='all';
     summaryPointPage=Number.isInteger(saved.pointPage)&&saved.pointPage>0?saved.pointPage:1;reportPage=Number.isInteger(saved.reportPage)&&saved.reportPage>0?saved.reportPage:1;summaryExpanded=saved.expanded&&typeof saved.expanded==='object'?saved.expanded:{};summaryPendingScroll=Number.isFinite(saved.scroll)?saved.scroll:null;summaryBrowseScroll=summaryPendingScroll||0;

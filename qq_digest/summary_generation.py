@@ -5,10 +5,15 @@ from zoneinfo import ZoneInfo
 from .manual_summary import ManualSummaryRequest, range_window
 
 
-def preview_summary(archive, request: ManualSummaryRequest, timezone_name: str) -> dict:
+def validate_summary_groups(archive, group_ids):
     enabled = {group.group_id: group for group in archive.summary_groups(enabled_only=True)}
-    if any(group_id not in enabled for group_id in request.group_ids):
+    if any(group_id not in enabled for group_id in group_ids):
         raise ValueError('所选群不存在、未关注或属于二手群，请重新选择普通摘要群')
+    return enabled
+
+
+def preview_summary(archive, request: ManualSummaryRequest, timezone_name: str) -> dict:
+    enabled = validate_summary_groups(archive, request.group_ids)
     try:
         start, end = range_window(request, ZoneInfo(timezone_name))
         start_utc = start.astimezone(timezone.utc).isoformat()

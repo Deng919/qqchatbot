@@ -14,7 +14,7 @@ from .report_completeness import input_coverage
 
 
 # Bump when report rendering changes without a prompt/schema change.
-REPORT_FORMAT_VERSION = 10
+REPORT_FORMAT_VERSION = 11
 
 
 @dataclass(frozen=True)
@@ -62,9 +62,10 @@ class GroupSummaryBuilder:
             "discarded_messages": summary.discarded_messages,
             "context_truncated": summary.context_truncated,
             "context_chars": summary.context_chars,
-            "summary_segments": summary.segment_count,
             "extracted": summary.deterministic,
         }
+        if summary.segment_count > 1:
+            diagnostics["summary_segments"] = summary.segment_count
         coverage = input_coverage(diagnostics, archive_mismatch=archive_mismatch)
         quality_note = "\n\n".join(coverage["notes"])
         markdown = render_markdown(
@@ -78,10 +79,11 @@ class GroupSummaryBuilder:
             overview_source_ids=summary.response.overview_message_ids,
             topics=[item.model_dump() for item in summary.response.main_topics],
             announcements=[item.model_dump() for item in summary.response.announcements],
+            events=summary.events,
             generation_note=(
                 "本报告分段核对后汇编。跨时段的不同说法保留各自引用，"
                 "如有更正，请结合后续消息查看最新安排。"
-                if summary.segment_count > 1 else ""
+                if summary.segment_count > 1 and not summary.events else ""
             ),
             conclusions=[
                 item.model_dump() if hasattr(item, "model_dump")
@@ -134,6 +136,7 @@ class GroupSummaryBuilder:
         return GroupSummaryArtifact(
             markdown=markdown,
             payload={**summary.response.model_dump(), "evidence_version": 1,
+                     "events": list(summary.events),
                      "window_start": window_start.isoformat(), "window_end": window_end.isoformat(),
                      "window_end_inclusive": report_kind == "daily",
                      "diagnostics": diagnostics, "coverage": coverage},

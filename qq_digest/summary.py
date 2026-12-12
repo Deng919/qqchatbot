@@ -12,6 +12,7 @@ from .preprocessing import Preprocessor
 from .prompt_builder import build_system_prompt, build_user_prompt
 from .ai.client import AIOutputLimit, reject_response
 from .sender_identity import sender_fields
+from .event_brief import edit_events
 
 
 def _normalize_message_ids(value):
@@ -141,6 +142,7 @@ class SummaryResult:
     discarded_messages: int = 0
     included_message_ids: tuple[str, ...] = ()
     segment_count: int = 1
+    events: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -414,38 +416,16 @@ class Summarizer:
     @staticmethod
     def _assemble(group_id, parts):
         fields = {name: [] for name in _CLAIM_FIELDS}
-        for label, part in parts:
+        for part in parts:
             for name in _CLAIM_FIELDS:
                 fields[name].extend(getattr(part, name))
-            if part.overview.strip() and not any(
-                part.overview.strip() == topic.summary.strip()
-                and set(part.overview_message_ids).issubset(topic.message_ids)
-                for topic in part.main_topics
-            ):
+            covered = {mid for name in _CLAIM_FIELDS if name != "candidates"
+                       for claim in getattr(part, name) for mid in getattr(claim, "message_ids", ())}
+            if part.overview.strip() and set(part.overview_message_ids) - covered:
                 fields["main_topics"].append(Topic(
-                    topic=f"{label} 要点", summary=part.overview, message_ids=part.overview_message_ids,
+                    topic="群聊概况", summary=part.overview, message_ids=part.overview_message_ids,
                 ))
-        combined = _deduplicate_response(SummaryResponse(group_id=group_id, **fields))
-        # Only the entry-point preview is bounded. Full text and sources live in their sections.
-        highlights = []
-        for section in (combined.announcements, combined.main_topics, combined.resources):
-            if section:
-                indices = dict.fromkeys((0, len(section) // 2, len(section) - 1))
-                highlights = [section[i] for i in indices]
-                break
-        snippets, references = [], []
-        for item in highlights:
-            text = " ".join((getattr(item, "topic", "") or getattr(item, "text", "")
-                             or getattr(item, "title", "")).split())
-            if text:
-                snippets.append(text if len(text) <= 36 else text[:36] + "…")
-                references.extend(item.message_ids)
-        if snippets:
-            combined = combined.model_copy(update={
-                "overview": "本时段要点包括" + "、".join(snippets) + "。",
-                "overview_message_ids": list(dict.fromkeys(references)),
-            })
-        return combined
+        return _deduplicate_response(SummaryResponse(group_id=group_id, **fields))
 
     def summarize(
         self,
@@ -460,6 +440,8 @@ class Summarizer:
         timezone: ZoneInfo,
         knowledge_base: str = "",
     ) -> SummaryResult:
+        if any(message.group_id != group_id for message in messages):
+            raise ValueError("摘要消息不属于当前群聊")
         if any(message.timestamp.tzinfo is None for message in messages):
             raise ValueError("消息时间必须带时区")
         local_messages = [
@@ -482,7 +464,7 @@ class Summarizer:
         deterministic = {"links": cleaned.links, "files": cleaned.files, "todos": cleaned.todos}
         report_date = window_start.astimezone(timezone).date().isoformat()
         system_prompt = build_system_prompt(category)
-        timestamps = {message.msg_id: message.timestamp for message in local_messages}
+        source_ids = {message.msg_id for message in messages}
         parts = []
         extracted_batches = 0
 
@@ -494,7 +476,7 @@ class Summarizer:
                 group_id=group_id, group_name=group_name, category=category,
                 report_date=report_date, window_start=window_start.isoformat(),
                 window_end=window_end.isoformat(), message_count=len(ids),
-                source_message_count=len(timestamps), discarded_message_count=cleaned.discarded_count,
+                source_message_count=len(source_ids), discarded_message_count=cleaned.discarded_count,
                 context=evidence, deterministic={} if segmented else deterministic,
                 keywords=keywords, knowledge_base=knowledge_base, context_truncated=False,
             )
@@ -513,18 +495,22 @@ class Summarizer:
                     extract(half, True, depth + 1)
                 return
             extracted_batches += 1
-            start = timestamps[batch[0].message_id].strftime("%m-%d %H:%M")
-            end = timestamps[batch[-1].message_id].strftime("%m-%d %H:%M")
-            label = start if start == end else f"{start}–{end}"
-            parts.append((label, draft))
+            parts.append(draft)
             if segmented:
-                parts.extend((label, result) for result in self._check_omissions(batch, draft, system_prompt))
+                parts.extend(self._check_omissions(batch, draft, system_prompt))
 
         for batch in batches:
             extract(batch, len(batches) > 1)
-        response = parts[0][1] if extracted_batches == 1 else self._assemble(group_id, parts)
-        included_ids = tuple(dict.fromkeys(line.message_id for batch in batches for line in batch))
-        source_ids = {message.msg_id for message in messages}
+        response = parts[0] if extracted_batches == 1 else self._assemble(group_id, parts)
+        lines = [line for batch in batches for line in batch]
+        events = edit_events(self.ai, response, lines, self.max_context_chars)
+        if events:
+            lead = events[0]
+            response = response.model_copy(update={
+                "overview": lead["title"] + "。" + lead["action"] if lead["action"] else lead["title"],
+                "overview_message_ids": lead["message_ids"],
+            })
+        included_ids = tuple(dict.fromkeys(line.message_id for line in lines))
         return SummaryResult(
             response=response,
             deterministic=deterministic,
@@ -535,4 +521,5 @@ class Summarizer:
             discarded_messages=len(source_ids - set(included_ids)),
             included_message_ids=included_ids,
             segment_count=extracted_batches,
+            events=tuple(events),
         )

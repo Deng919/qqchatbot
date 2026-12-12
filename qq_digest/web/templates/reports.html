@@ -1,8 +1,17 @@
 {% extends "base.html" %}
 {% block title %}摘要报告 - QQ Digest{% endblock %}
-{% block page_title %}群聊阅读{% endblock %}
+{% block page_title %}群聊简报{% endblock %}
 {% block page_description %}{% endblock %}
 {% block actions %}
+  <details class="brief-views" id="brief-views">
+    <summary class="btn" id="brief-mode">阅读方式</summary>
+    <div class="summary-view-tabs" role="group" aria-label="阅读方式">
+      <button class="btn" id="summary-points-tab" type="button" aria-pressed="true" onclick="briefReader.view('points')">事件简报</button>
+      <button class="btn" id="brief-cards" type="button" onclick="briefReader.view('cards')">群聊卡片</button>
+      <button class="btn" id="summary-groups-tab" type="button" aria-pressed="false" onclick="briefReader.view('groups')">按群阅读</button>
+      <button class="btn" id="summary-manage-tab" type="button" aria-pressed="false" onclick="briefReader.view('manage')">管理报告</button>
+    </div>
+  </details>
   <button class="btn btn-primary" id="range-open-btn" type="button" onclick="openRangeSummary()">生成摘要</button>
 {% endblock %}
 {% block content %}
@@ -11,6 +20,15 @@
 <div id="inbox-workspace" class="inbox-workspace">
 <div class="inbox-list-column">
 <section id="summary-reading-section" aria-label="摘要内容">
+  <div id="brief-heading" hidden>
+    <div><h2 id="brief-date"></h2><p id="brief-scope"></p></div>
+    <div class="brief-tabs" role="group" aria-label="事件筛选">
+      <button type="button" data-focus="top" aria-pressed="true">速览</button>
+      <button type="button" data-focus="all" aria-pressed="false">全部</button>
+      <button type="button" data-focus="action" aria-pressed="false">通知与行动</button>
+      <button type="button" data-focus="open" aria-pressed="false">待确认</button>
+    </div>
+  </div>
   <p id="summary-reading-count" class="header-meta" aria-live="polite"></p>
   <p id="summary-reading-warning" class="summary-warning" role="status" hidden></p>
   <div id="summary-points" data-refresh-region="replace" class="summary-cards" aria-live="polite" tabindex="-1"><div class="empty">正在读取摘要要点…</div></div>
@@ -101,7 +119,7 @@
         <div class="field"><label for="range-end-date">结束日期</label><input class="input" id="range-end-date" type="date" required oninput="rangeFormDirty=true" onchange="onRangeDateChange()"></div>
       </div>
       <div id="range-selection-summary" class="range-selection-summary">已选择 0 个群，共 1 天</div>
-      <section class="range-input-preview" aria-label="本地消息预览"><p id="range-preview-status" role="status">选择群聊后查看消息数量。</p><div id="range-preview-groups" data-refresh-region="content"></div><p class="header-meta">使用本地消息，最多 7 天。实际纳入数量见生成结果。</p><div id="range-preview-actions" class="actions"></div></section>
+      <section class="range-input-preview" aria-label="本地消息预览"><p id="range-preview-status" role="status">选择群聊后查看消息数量。</p><div id="range-preview-groups" data-refresh-region="content"></div><p class="header-meta">最多选 7 天。所选消息将发送到 Cockpit，按事件整理成简报。</p><div id="range-preview-actions" class="actions"></div></section>
     </fieldset>
     <div id="range-result" class="range-result" role="status" hidden></div>
     <div class="range-panel-footer"><button class="btn" type="button" onclick="closeRangeSummary()">收起，继续阅读</button><button class="btn btn-primary" id="range-submit-btn" type="submit" disabled>开始生成</button></div>
@@ -286,8 +304,8 @@
     }).catch(function(error){toast('重新生成失败：'+error.message,'error');}).finally(function(){revisionBusy=false;document.getElementById('report-regenerate').textContent='保留旧版并重新生成';revisionControls();});
   }
   function reportParams() { var p = new URLSearchParams(); p.set('page', reportPage); p.set('kind', document.getElementById('report-kind').value);summaryGroupParams(p,document.getElementById('report-group').value); [['date_from','report-from'],['date_to','report-to']].forEach(function(row) { var value = document.getElementById(row[1]).value; if (value) p.set(row[0], value); }); summaryReportKeyParams(p);return p; }
-  function filterReports(keepGenerated) { summaryHistoryPush();if(!keepGenerated&&summaryGeneratedReading)summaryGeneratedReading.keys=null;summaryCancelDetail();reportPage = 1; summaryPointPage=1; summaryPendingScroll=null;summaryApplyView();summarySave();loadReports(); }
-  function clearReportFilters() { document.getElementById('report-group').value='';document.getElementById('report-kind').value='all';document.getElementById('summary-read-filter').value='all';summaryAllDates(); }
+  function filterReports(keepGenerated) { summaryHistoryPush();if(!keepGenerated&&summaryGeneratedReading)summaryGeneratedReading.keys=null;summaryCancelDetail();reportPage = 1; summaryPointPage=1; summaryPendingScroll=0;summaryApplyView();summarySave();loadReports(); }
+  function clearReportFilters() { delete summaryExpanded.query;delete summaryExpanded.focus;document.getElementById('report-group').value='';document.getElementById('report-kind').value='all';document.getElementById('summary-read-filter').value='all';summaryAllDates(); }
   function changeReportPage(step) { summaryHistoryPush();summaryCancelDetail();reportPage += step; summarySave();loadReports(); }
   function loadReports() {
     if(summaryEmptySelection())return;
@@ -451,6 +469,7 @@
 {% include "summary_generation_script.html" %}
 {% include "summary_deck_motion.html" %}
 {% include "inbox_reading_script.html" %}
+{% include "brief_reader.html" %}
 {% include "summary_reading_script.html" %}
 <script>summaryRestoreGeneration();</script>
 {% endblock %}

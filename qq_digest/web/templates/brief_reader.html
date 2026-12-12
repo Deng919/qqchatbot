@@ -1,0 +1,200 @@
+{% include "brief_style.html" %}
+<script>
+var briefReader = (function () {
+  const el = id => document.getElementById(id);
+  const menu = el('brief-views'), searchBox = el('inbox-page-query');
+  const {latest, start} = el('summary-reading-controls').dataset;
+  let timer;
+  const active = () => summaryView === 'points' && !summaryExpanded.cards;
+
+  function view(mode) {
+    menu.open = false;
+    summaryExpanded.cards = mode === 'cards';
+    summaryPointPage = reportPage = 1;
+    summarySetView(mode === 'cards' ? 'points' : mode);
+    el('brief-mode').focus();
+  }
+
+  function dates(from, to) {
+    if (!from && !to) return '全部日期';
+    if (from !== to) return from + ' 至 ' + to;
+    const day = new Date(from + 'T12:00:00');
+    return Number.isNaN(day.getTime()) ? from : day.toLocaleDateString('zh-CN', {
+      year:'numeric', month:'long', day:'numeric', weekday:'long'
+    }).replace('星期','  星期');
+  }
+
+  function sync(group, from, to) {
+    const brief = active();
+    el('inbox-workspace').classList.toggle('brief-layout', brief);
+    el('brief-heading').hidden = !brief;
+    document.querySelector('.page-heading h1').textContent = brief ? group : '群聊简报';
+    el('brief-mode').textContent = brief ? '事件简报' : summaryView === 'points' ? '群聊卡片' :
+      summaryView === 'groups' ? '按群阅读' : '管理报告';
+    [['summary-points-tab', brief], ['brief-cards', !brief && summaryView === 'points']].forEach(([id, on]) => {
+      el(id).setAttribute('aria-pressed', String(on));
+      el(id).classList.toggle('active', on);
+    });
+    el('summary-scope-label').textContent = brief ? '筛选' : group + ' · ' + dates(from, to);
+    el('summary-all-dates').classList.toggle('active', !from && !to);
+    searchBox.placeholder = brief ? '搜索简报' : '筛选本页群聊';
+    if (!brief) return;
+    searchBox.value = summaryExpanded.query || '';
+    el('brief-date').textContent = dates(from, to);
+    el('brief-scope').textContent = (from === start && to === latest && latest !== recentWeekDates().end ? '最近一期 · ' : '') + group;
+    const scoped = el('report-group').value && !el('report-group').value.includes(',');
+    const top = !scoped && !summaryExpanded.query?.trim();
+    const focus = summaryExpanded.focus || 'top';
+    document.querySelectorAll('.brief-tabs button').forEach(b => {
+      b.hidden = b.dataset.focus === 'top' && !top;
+      b.setAttribute('aria-pressed', String(b.dataset.focus === (focus === 'top' && !top ? 'all' : focus)));
+    });
+  }
+
+  function params(p) {
+    p.set('brief', 'true');
+    p.set('focus', summaryExpanded.focus || 'top');
+    if (summaryExpanded.query) p.set('q', summaryExpanded.query);
+  }
+
+  function filter() {
+    summaryFilterPoints();
+    searchBox.value = summaryExpanded.query || '';
+    summaryScrollTo(0);
+  }
+
+  function search(value) {
+    clearTimeout(timer);
+    if (!active()) return inboxFilterPage(value);
+    summaryExpanded.query = value;
+    timer = setTimeout(() => { if (active() && searchBox.value === value) filter(); }, 260);
+  }
+
+  function reset() {
+    delete summaryExpanded.query;
+    summaryExpanded.focus = 'all';
+    el('summary-read-filter').value = 'all';
+    filter();
+  }
+
+  function story(item) {
+    if (item.event) return item.event;
+    const text = summaryCleanText(item.display_text || item.text)
+      .replace(/^\d\d-\d\d \d\d:\d\d(?:–\d\d-\d\d \d\d:\d\d)? 要点：/, '');
+    const match = text.match(/^([^：\n。！？]{2,48})：(.+)$/s);
+    if (match && ['主要话题','资源与链接'].includes(item.section)) {
+      return {title:match[1], body:match[2]};
+    }
+    const first = text.match(/^(.{6,50}?[。！？])(.+)$/s);
+    if (first) return {title:first[1], body:first[2].trim()};
+    return text.length <= 50 ? {title:text} : {body:text};
+  }
+
+  function render(host, items) {
+    if (!items.length) {
+      const filtered = summaryExpanded.query || ['action', 'open'].includes(summaryExpanded.focus) ||
+        el('summary-read-filter').value !== 'all';
+      if (filtered) {
+        const box = summaryNode('div', 'brief-empty');
+        box.append(summaryNode('h3', '', '没有匹配的内容'), summaryButton('查看全部简报', reset));
+        host.append(box);
+      } else {
+        const box = summaryNode('div', 'brief-empty');
+        box.append(summaryNode('h3', '', '这段时间还没有简报'));
+        box.append(summaryNode('p', '', '选一个群，用已采集的消息生成第一份简报。'));
+        box.append(summaryButton('选择群聊并生成', openRangeSummary, 'btn btn-primary'));
+        if (latest && (start !== el('report-from').value || latest !== el('report-to').value || el('report-group').value)) {
+          box.append(summaryButton('看最近一期 · ' + dates(start, latest), () => {
+            el('report-from').value = start;
+            el('report-to').value = latest;
+            summarySelectGroups([]);
+            refreshDateHints();
+            filterReports();
+          }));
+        }
+        host.append(box);
+      }
+      return;
+    }
+    const multiple = !el('report-from').value || el('report-from').value !== el('report-to').value;
+    items.forEach(item => {
+      const row = summaryNode('article', 'brief-story' + (item.read ? ' is-read' : ''));
+      row.dataset.key = item.key;
+      const meta = summaryNode('div', 'brief-meta');
+      const kind = summaryNode('span', 'brief-kind', item.kind || item.section);
+      kind.dataset.tone = item.actionable ? 'notice' : item.kind === '待确认' ? 'open' : 'normal';
+      const enterGroup = () => {
+        summarySelectGroups([String(item.group_id)]);
+        filterReports();
+      };
+      const group = summaryButton(item.group_name, enterGroup, 'brief-group');
+      group.title = '只看这个群';
+      meta.append(kind, group);
+      if (item.unmerged) meta.append(summaryNode('span', '', '未合并 · 请核对原话'));
+      if (multiple) meta.append(summaryNode('span', '', item.date_label || item.report_date));
+      row.append(meta);
+      const {title, body, action} = story(item);
+      const showDetail = () => inboxSelectPoint(item.key, true);
+      if (title) {
+        const heading = summaryNode('h3');
+        heading.append(summaryButton(title, showDetail, 'brief-title'));
+        row.append(heading);
+      }
+      if (body && body !== title) row.append(summaryNode('p', 'brief-body', body));
+      if (action) row.append(summaryNode('p', 'brief-action', action));
+      const footer = summaryNode('div', 'brief-actions');
+      (item.links || []).forEach(link => {
+        if (!/^https?:\/\//i.test(link.url)) return;
+        const anchor = summaryNode('a', 'brief-link', link.label + ' ↗');
+        anchor.href = link.url;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        anchor.title = link.url;
+        footer.append(anchor);
+      });
+      if (item.status === 'cited' && item.source_ids.length) {
+        footer.append(summaryButton('看原话 · ' + item.source_ids.length, function () {
+          summaryOpenSource(item, this);
+        }, 'brief-source'));
+      } else {
+        footer.append(summaryNode('span', 'brief-unverified', item.status === 'legacy' ? '旧版未记录来源' : '原话暂不可用'));
+      }
+      const bookmark = appendBookmarkAction(footer, {kind:'report', report_kind:item.report_kind || 'daily',
+        report_id:Number(item.report_id), point_key:item.key});
+      if (bookmark) bookmark.className = 'brief-save';
+      footer.append(summaryButton('详情', showDetail, 'brief-more'));
+      if (item.group_total > 1) footer.append(summaryButton('看本群全部 ' + item.group_total + ' 条 →', enterGroup, 'brief-all'));
+      row.append(footer);
+      host.append(row);
+    });
+  }
+
+  document.querySelectorAll('.brief-tabs button').forEach(button => {
+    button.onclick = () => {
+      summaryExpanded.focus = button.dataset.focus;
+      filter();
+    };
+  });
+  document.addEventListener('click', e => {
+    if (!menu.contains(e.target)) menu.open = false;
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && menu.open) {
+      menu.open = false;
+      el('brief-mode').focus();
+    }
+  });
+  function describe(data) {
+    const count = el('summary-reading-count');
+    count.textContent = data.available_total
+      ? data.total + ' 个群各显示一条 · 共 ' + data.available_total + ' 条'
+      : data.total + ' 条' + (data.unread && el('summary-read-filter').value === 'all' ? ' · ' + data.unread + ' 条未读' : '');
+    if (data.items.some(item => item.previous_format)) {
+      const button = summaryButton('按事件重新整理', () => openRangeSummary(true), 'brief-redo');
+      button.title = '选择群和日期，重新生成旧版摘要';
+      count.append(document.createTextNode(' · 含旧版摘要 '), button);
+    }
+  }
+  return {active, latest, start, sync, search, params, view, render, describe};
+})();
+</script>

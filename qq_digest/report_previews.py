@@ -23,6 +23,11 @@ def load_report_preview(json_path: str | Path) -> dict:
 
     overview = text(payload.get("overview"))
     points: list[str] = []
+    if isinstance(payload.get("events"), list):
+        points = [text(event.get("title")) for event in payload["events"]
+                  if isinstance(event, dict) and text(event.get("title"))]
+        if points:
+            return {"overview": overview or points[0], "points": points[1:4], "available": True}
     announcements = payload.get("announcements")
     for item in announcements if isinstance(announcements, list) else []:
         if isinstance(item, dict) and text(item.get("text")):

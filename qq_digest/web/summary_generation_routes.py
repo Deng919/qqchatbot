@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..manual_summary import ManualSummaryRequest
-from ..summary_generation import preview_summary
+from ..summary_generation import preview_summary, validate_summary_groups
 from ..summary_progress import SummaryProgress, ProgressExists
 from ..operations import OperationBlocked, OperationBusy
 
@@ -83,6 +83,11 @@ def add_summary_generation_routes(app, *, archive, config, require_login, run_su
 
         identifier = str(payload.generation_id or uuid4())
         try:
+            # A stale selection after a group change is a rejected form, not a failed AI run.
+            try:
+                validate_summary_groups(archive, payload.group_ids)
+            except ValueError as exc:
+                raise HTTPException(422, detail=str(exc)) from exc
             progress.start(identifier, payload.model_dump(mode='json', exclude={'generation_id'}))
         except BaseException as exc:
             claim.__exit__(None, None, None)
