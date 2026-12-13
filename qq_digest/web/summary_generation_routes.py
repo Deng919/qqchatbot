@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..manual_summary import ManualSummaryRequest
 from ..summary_generation import preview_summary, validate_summary_groups
@@ -34,6 +34,7 @@ class PreviewPayload(BaseModel):
 
 class GenerationPayload(PreviewPayload):
     generation_id: UUID | None = None
+    include_background: StrictBool = False
 
 
 def add_summary_generation_routes(app, *, archive, config, require_login, run_summary, operations):
@@ -88,7 +89,7 @@ def add_summary_generation_routes(app, *, archive, config, require_login, run_su
                 validate_summary_groups(archive, payload.group_ids)
             except ValueError as exc:
                 raise HTTPException(422, detail=str(exc)) from exc
-            progress.start(identifier, payload.model_dump(mode='json', exclude={'generation_id'}))
+            progress.start(identifier, payload.model_dump(mode='json', exclude={'generation_id'}, exclude_defaults=True))
         except BaseException as exc:
             claim.__exit__(None, None, None)
             if isinstance(exc, ProgressExists):

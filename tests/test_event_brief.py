@@ -63,7 +63,7 @@ def seed_report(archive, root, config, stories=STORIES):
         group_id=11, msg_id=f"m{i}", timestamp=stamp.replace(minute=i), collected_at=stamp,
         text=text, content_json={"sender_name": "小林" if i % 2 else "阿青"},
     ) for i, text in enumerate(SOURCES, 1)])
-    payload = {**DRAFT, "evidence_version": 1, "events": edition(stories)}
+    payload = {**DRAFT, "evidence_version": 1, "brief_version": 2, "events": edition(stories)}
     report_id, path = add_report(archive, root, group_id=11, report_date="2026-12-02", payload=payload)
     path.with_suffix(".md").write_text("# 创意展\n\n## 事件简报\n- A 组改为周五中午提交。\n\n## 分项记录\n- 原安排\n", encoding="utf-8")
     return report_id

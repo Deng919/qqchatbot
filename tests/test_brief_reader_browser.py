@@ -1,10 +1,14 @@
 """Independent Chromium against a synthetic archive. No collector, scheduler or external AI."""
+import json
 import socket
 import threading
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 import uvicorn
+from qq_digest.models import NormalizedMessage
 
 from tests.test_event_brief import seed_report
 from tests.test_summary_reading import add_report, reading_client
@@ -14,6 +18,14 @@ def test_brief_reader_workflow(reading_client, tmp_path):
     playwright = pytest.importorskip("playwright.sync_api")
     client, archive, config = reading_client
     seed_report(archive, tmp_path, config)
+    prior = datetime(2026, 12, 1, 18, tzinfo=ZoneInfo(config.summary.timezone))
+    archive.ingest([NormalizedMessage(group_id=11, msg_id="prior", timestamp=prior,
+                    collected_at=prior, text="此前只开放了测试入口。", sender_qq=10001,
+                    content_json={"sender_name": "小林"})])
+    path = tmp_path / "11-2026-12-02.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["events"][0]["background_ids"] = ["prior"]
+    path.write_text(json.dumps(payload), encoding="utf-8")
     add_report(archive, tmp_path, group_id=22, report_date="2026-12-02",
                payload={"main_topics": [{"topic": "设计稿", "summary": "旧链接已停用。"}]})
     server = uvicorn.Server(uvicorn.Config(client.app, lifespan="off", log_level="error"))
@@ -42,6 +54,24 @@ def test_brief_reader_workflow(reading_client, tmp_path):
                     expect(page.locator("#summary-reading-count")).to_contain_text("共 4 条")
                     page.locator(".brief-all").click()
                     expect(stories).to_have_count(3)
+                    page.locator(".brief-history summary").click()
+                    expect(page.locator(".brief-history p")).to_have_text("此前只开放了测试入口。")
+                    expect(page.locator(".brief-history .brief-quote-by")).to_have_text("12月01日 18:00 · 小林")
+                    page.locator(".brief-history summary").click()
+                    page.locator("#range-open-btn").click()
+                    background = page.locator("#range-background")
+                    expect(background).not_to_be_checked()
+                    background.check()
+                    posted = []
+                    def fake_submit(route):
+                        posted.append(route.request.post_data_json)
+                        route.fulfill(status=422, json={"detail": "测试拦截，未生成"})
+                    page.route("**/api/summaries", fake_submit)
+                    page.locator("#range-submit-btn").click()
+                    expect(page.locator("#range-result")).to_contain_text("测试拦截")
+                    assert posted[0]["include_background"] is True and posted[0]["group_ids"] == [11]
+                    expect(background).not_to_be_checked()
+                    page.locator("#range-summary-panel .range-panel-header button").click()
                     for width in (1280, 901, 390, 340):
                         page.set_viewport_size({"width": width, "height": 820})
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")

@@ -119,6 +119,8 @@
         <div class="field"><label for="range-end-date">结束日期</label><input class="input" id="range-end-date" type="date" required oninput="rangeFormDirty=true" onchange="onRangeDateChange()"></div>
       </div>
       <div id="range-selection-summary" class="range-selection-summary">已选择 0 个群，共 1 天</div>
+      <label class="brief-history-option"><input type="checkbox" id="range-background"> 补读前 3 天的相关对话</label>
+      <p class="header-meta">开启后，会将同群匹配到的早期原话一并发给 Cockpit，只用于补充前情。</p>
       <section class="range-input-preview" aria-label="本地消息预览"><p id="range-preview-status" role="status">选择群聊后查看消息数量。</p><div id="range-preview-groups" data-refresh-region="content"></div><p class="header-meta">最多选 7 天。所选消息将发送到 Cockpit，按事件整理成简报。</p><div id="range-preview-actions" class="actions"></div></section>
     </fieldset>
     <div id="range-result" class="range-result" role="status" hidden></div>

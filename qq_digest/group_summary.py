@@ -10,11 +10,12 @@ from .models import GroupConfig, NormalizedMessage
 from .reports import render_markdown
 from .prompt_builder import build_system_prompt
 from .summary import Summarizer
+from .sender_identity import sender_fields
 from .report_completeness import input_coverage
 
 
 # Bump when report rendering changes without a prompt/schema change.
-REPORT_FORMAT_VERSION = 11
+REPORT_FORMAT_VERSION = 12
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class GroupSummaryBuilder:
         knowledge_base: str,
         report_kind: str,
         archive_mismatch: bool = False,
+        background_messages=(),
     ) -> GroupSummaryArtifact:
         if report_kind not in {"daily", "range"}:
             raise ValueError("report_kind 只支持 daily 或 range")
@@ -55,6 +57,7 @@ class GroupSummaryBuilder:
             messages=messages,
             timezone=timezone,
             knowledge_base=knowledge_base,
+            **({"background_messages": background_messages} if background_messages else {}),
         )
         diagnostics = {
             "source_messages": summary.source_messages,
@@ -137,6 +140,7 @@ class GroupSummaryBuilder:
             markdown=markdown,
             payload={**summary.response.model_dump(), "evidence_version": 1,
                      "events": list(summary.events),
+                     "brief_version": 2,
                      "window_start": window_start.isoformat(), "window_end": window_end.isoformat(),
                      "window_end_inclusive": report_kind == "daily",
                      "diagnostics": diagnostics, "coverage": coverage},
@@ -150,6 +154,7 @@ def summary_input_fingerprint(
     messages: list[NormalizedMessage], timezone: ZoneInfo,
     knowledge_base: str, max_context_chars: int,
     archive_mismatch: bool = False,
+    background_messages=(),
 ) -> str:
     """Hash every input that can materially change generated report content."""
     value = {
@@ -164,6 +169,10 @@ def summary_input_fingerprint(
     }
     if archive_mismatch:
         value["archive_mismatch"] = True
+    if background_messages:
+        value["background"] = [(m.msg_id, m.timestamp.isoformat(), m.text, sender_fields({
+            "sender_qq": m.sender_qq, "content_json": m.content_json,
+        }).get("sender_label")) for m in background_messages]
     encoded = json.dumps(
         value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")

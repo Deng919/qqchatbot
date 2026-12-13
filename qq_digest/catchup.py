@@ -183,9 +183,11 @@ class CatchupService:
                 skipped_reports += 1
                 continue
             selected = _reading_rows(evidence or [])
-            partial = ("events" in payload and len(selected) > 1
-                       and any(not item.get("event") for item in selected)
-                       and len({mid for item in selected for mid in item["source_ids"]}) > 1)
+            diagnostics = payload.get("diagnostics")
+            included = diagnostics.get("included_messages") if isinstance(diagnostics, dict) else None
+            partial = ("events" in payload and any(not item.get("event") for item in selected)
+                       and (len({mid for item in selected for mid in item["source_ids"]}) > 1
+                            or (payload.get("brief_version") == 2 and isinstance(included, int) and included > 1)))
             if not selected:
                 selected = [item for item in evidence or [] if item["section"] == "今日概览"]
             duplicates: dict[str, int] = {}
@@ -207,7 +209,7 @@ class CatchupService:
                     "date_label": report['report_date'] if report['start_date']==report['report_date'] else f"{report['start_date']} 至 {report['report_date']}",
                     "section": item["section"],
                     "kind": item.get("event", {}).get("kind") or _KINDS.get(item["section"], "概览"),
-                    "previous_format": "events" not in payload,
+                    "previous_format": payload.get("brief_version") != 2,
                     "unmerged": partial and not item.get("event"),
                     **({"event": item["event"]} if item.get("event") else {}),
                     **({"links": item["links"]} if item.get("links") else {}),
@@ -223,8 +225,9 @@ class CatchupService:
         if brief:
             for item in items:
                 item["actionable"] = item["kind"] in {"通知", "行动"} or bool(item.get("event", {}).get("action"))
-            # Maintain date order. Within a day, prioritize changes that affect what to do.
+            # Within a day, a decisive test or correction can outrank a routine notice.
             items.sort(key=lambda item: (
+                {"重点": 0, "补充": 2}.get(item.get("event", {}).get("priority"), 1),
                 not item["actionable"],
                 bool(_BATCH_TITLE.match(item["text"])),
                 item["kind"] != "进展",

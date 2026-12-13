@@ -130,7 +130,7 @@ var briefReader = (function () {
       const group = summaryButton(item.group_name, enterGroup, 'brief-group');
       group.title = '只看这个群';
       meta.append(kind, group);
-      if (item.unmerged) meta.append(summaryNode('span', '', '未合并 · 请核对原话'));
+      if (item.unmerged) meta.append(summaryNode('span', '', '仅有分项摘要 · 请核对原话'));
       if (multiple) meta.append(summaryNode('span', '', item.date_label || item.report_date));
       row.append(meta);
       const {title, body, action} = story(item);
@@ -141,7 +141,20 @@ var briefReader = (function () {
         row.append(heading);
       }
       if (body && body !== title) row.append(summaryNode('p', 'brief-body', body));
-      if (action) row.append(summaryNode('p', 'brief-action', action));
+      const compact = value => (value || '').replace(/[\s，。！？、：；,.!?]/g, '');
+      if (action && compact(action) !== compact(title) && compact(action) !== compact(body)) {
+        row.append(summaryNode('p', 'brief-action', action));
+      }
+      const earlier = item.event?.background;
+      if (earlier?.length) {
+        const history = summaryNode('details', 'brief-history');
+        history.append(summaryNode('summary', '', '之前聊到这里 · ' + earlier.length + ' 条原话'));
+        earlier.forEach(message => {
+          history.append(summaryNode('div', 'brief-quote-by', message.time + ' · ' + message.sender),
+            summaryNode('p', 'brief-body', message.text));
+        });
+        row.append(history);
+      }
       const footer = summaryNode('div', 'brief-actions');
       (item.links || []).forEach(link => {
         if (!/^https?:\/\//i.test(link.url)) return;
@@ -191,7 +204,7 @@ var briefReader = (function () {
       : data.total + ' 条' + (data.unread && el('summary-read-filter').value === 'all' ? ' · ' + data.unread + ' 条未读' : '');
     if (data.items.some(item => item.previous_format)) {
       const button = summaryButton('按事件重新整理', () => openRangeSummary(true), 'brief-redo');
-      button.title = '选择群和日期，重新生成旧版摘要';
+      button.title = '选择群和日期，回读原话并复核旧版摘要';
       count.append(document.createTextNode(' · 含旧版摘要 '), button);
     }
   }

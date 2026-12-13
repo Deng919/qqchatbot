@@ -21,6 +21,7 @@ class ManualSummaryRequest:
     group_ids: Sequence[int]
     start_date: date
     end_date: date
+    include_background: bool = False
 
     def __post_init__(self) -> None:
         group_ids = tuple(self.group_ids)
@@ -170,6 +171,8 @@ class ManualSummaryService:
                 )
                 progress(group, 'skipped')
                 continue
+            background = (self.archive.messages_in_window(group.group_id, start - timedelta(days=3), start)
+                          if request.include_background else [])
             fingerprint = summary_input_fingerprint(
                 group=group,
                 report_kind=kind,
@@ -177,6 +180,7 @@ class ManualSummaryService:
                 timezone=self.timezone,
                 knowledge_base=knowledge_base,
                 max_context_chars=self.max_context_chars,
+                background_messages=background,
             )
             existing = self.archive.report_for(group.group_id,start_date) if kind == 'daily' else self.archive.manual_report_for(
                 group.group_id,
@@ -209,6 +213,7 @@ class ManualSummaryService:
                     timezone=self.timezone,
                     knowledge_base=knowledge_base,
                     report_kind=kind,
+                    background_messages=background,
                 )
                 stage = "publication"
                 progress(group, 'publication')

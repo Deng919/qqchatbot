@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -150,6 +150,12 @@ def extract_report_sources(payload: dict[str, Any]) -> list[dict[str, object]] |
         items[-1]["event"] = {key: event.get(key, "") for key in ("title", "body", "action", "kind")}
         items[-1]["event"]["facts"] = indexes
         items[-1]["event"]["links"] = event.get("links", [])
+        if event.get("priority") in ("重点", "普通", "补充"):
+            items[-1]["event"]["priority"] = event["priority"]
+        if payload.get("brief_version") == 2 and isinstance(event.get("background_ids"), list):
+            items[-1]["event"]["background_ids"] = [
+                mid for mid in event["background_ids"] if isinstance(mid, str) and mid
+            ][:12]
         used.update(indexes)
     return items
 
@@ -169,7 +175,9 @@ def load_verified_report_sources(
     ids = list(dict.fromkeys(
         source_id for item in items for source_id in item["source_ids"]
     ))
+    prior_ids = {mid for item in items for mid in item.get("event", {}).get("background_ids", [])}
     if include_speakers:
+        ids.extend(prior_ids.difference(ids))
         for item in items:
             item["source_speakers"] = {}
     if not ids:
@@ -179,7 +187,7 @@ def load_verified_report_sources(
         "http" in item["text"] or item.get("event", {}).get("links") for item in items
     )
     columns = "msg_id, timestamp, sender_qq, content_json" if include_speakers else "msg_id, timestamp"
-    if need_links:
+    if need_links or (include_speakers and prior_ids):
         columns += ", text"
     for offset in range(0, len(ids), 500):
         batch = ids[offset:offset + 500]
@@ -192,6 +200,8 @@ def load_verified_report_sources(
     valid_ids: set[str] = set()
     names = {}
     destinations = {}
+    previous = {}
+    earliest = date.fromordinal(max(1, date.fromisoformat(start_date).toordinal() - 3)).isoformat() if prior_ids else start_date
     for row in rows:
         try:
             timestamp = datetime.fromisoformat(row["timestamp"])
@@ -200,6 +210,12 @@ def load_verified_report_sources(
             local_date = timestamp.astimezone(local_timezone).date().isoformat()
         except (TypeError, ValueError):
             continue
+        if (include_speakers and row["msg_id"] in prior_ids and earliest <= local_date < start_date
+                and row["text"] and len(row["text"]) <= 1500):
+            previous[row["msg_id"]] = {
+                "time": timestamp.astimezone(local_timezone).strftime("%m月%d日 %H:%M"),
+                "sender": sender_fields(row).get("sender_name") or "群成员", "text": row["text"],
+            }
         if start_date <= local_date <= end_date:
             valid_ids.add(row["msg_id"])
             if include_speakers and (name := sender_fields(row).get("sender_name")):
@@ -207,7 +223,8 @@ def load_verified_report_sources(
             if need_links:
                 destinations[row["msg_id"]] = set(source_urls(row["text"] or ""))
     for item in items:
-        if item.get("event") and not valid_ids.issuperset(item["source_ids"]):
+        if item.get("event") and (not valid_ids.issuperset(item["source_ids"]) or
+                (include_speakers and any(mid not in previous for mid in item["event"].get("background_ids", [])))):
             # Missing even one correction can reverse the meaning of a combined event.
             item["source_ids"] = []
         item["source_ids"] = [source_id for source_id in item["source_ids"] if source_id in valid_ids]
@@ -217,6 +234,8 @@ def load_verified_report_sources(
             item["source_speakers"] = speakers
             item["display_text"] = quote_report_speakers(item["text"], speakers.values())
             if event := item.get("event"):
+                event["background"] = [previous[mid] for mid in event.pop("background_ids", [])
+                                       if mid in previous]
                 for field in ("title", "body", "action"):
                     event[field] = quote_report_speakers(event[field], speakers.values())
                 links = event.pop("links")

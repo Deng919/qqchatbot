@@ -28,6 +28,8 @@
     if(useReadingScope===true&&!summaryGenerationBusy&&!rangeBusy)rangeFormDirty=false;
     rangeOpener = document.activeElement; var dates = recentWeekDates();
     if(!rangeInitialized||(!rangeFormDirty&&!summaryGenerationBusy&&!rangeBusy)){
+      const background=document.getElementById('range-background');
+      if(background)background.checked=false;
       rangeInitialized=true;rangePreferredGroup=document.getElementById('report-group').value;
       document.getElementById('range-start-date').value=document.getElementById('report-from').value||dates.start;document.getElementById('range-end-date').value=document.getElementById('report-to').value||dates.end;
       if(rangeGroupSelector){var requested=rangePreferredGroup&&rangePreferredGroup!=='__empty__'?rangePreferredGroup.split(',').map(Number):[];if(!requested.length&&rangePreferredGroup!=='__empty__'&&rangeGroups.length===1)requested=[Number(rangeGroups[0].group_id)];rangeGroupSelector.setSelected(requested);renderRangeGroups();}
@@ -91,6 +93,8 @@
     if (days > 7) { toast('单次最多选择 7 个自然日', 'error'); return; }
     if(!rangePreviewData||!rangePreviewData.total_messages||rangePreviewKey!==rangeScopeKey()){document.getElementById('range-preview-status').textContent='请先确认所选范围有本地消息，再开始生成。';return;}
     var scope={group_ids:groupIds,start_date:start,end_date:end},identifier=summaryNewGenerationId();
+    const background=document.getElementById('range-background');
+    if(background?.checked===true){scope.include_background=true;background.checked=false;}
     if(!beginSummaryGeneration('正在生成 '+groupIds.length+' 个群的摘要：'+start+' 至 '+end+'。',identifier,scope))return;
     rangeFormDirty=true;
     setRangeBusy(true);

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 from zoneinfo import ZoneInfo
 
@@ -439,6 +439,7 @@ class Summarizer:
         messages: list[NormalizedMessage],
         timezone: ZoneInfo,
         knowledge_base: str = "",
+        background_messages=(),
     ) -> SummaryResult:
         if any(message.group_id != group_id for message in messages):
             raise ValueError("摘要消息不属于当前群聊")
@@ -503,7 +504,21 @@ class Summarizer:
             extract(batch, len(batches) > 1)
         response = parts[0] if extracted_batches == 1 else self._assemble(group_id, parts)
         lines = [line for batch in batches for line in batch]
-        events = edit_events(self.ai, response, lines, self.max_context_chars)
+        background_lines = []
+        if background_messages:
+            lower = window_start - timedelta(days=3)
+            earlier = [
+                m.model_copy(update={"timestamp": m.timestamp.astimezone(timezone)})
+                for m in background_messages
+                if m.group_id == group_id and lower <= m.timestamp < window_start and m.msg_id not in source_ids
+            ]
+            earlier.sort(key=lambda m: m.timestamp)
+            texts = {i: text for i, m in enumerate(earlier)
+                     if len(m.text or "") <= 1500 and (text := self.preprocessor.clean_line(m.text or ""))}
+            background_lines = [line for batch in _source_batches(earlier, texts, _SOURCE_BATCH_CHARS)
+                                for line in batch]
+        events = edit_events(self.ai, response, lines, self.max_context_chars,
+                             background_lines=background_lines)
         if events:
             lead = events[0]
             response = response.model_copy(update={

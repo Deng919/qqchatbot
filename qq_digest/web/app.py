@@ -374,6 +374,7 @@ def create_app(
             summary_request = ManualSummaryRequest(
                 group_ids=payload.group_ids, start_date=payload.start_date,
                 end_date=payload.end_date,
+                include_background=getattr(payload, "include_background", False),
             )
             from ..summary_generation import preview_summary
             preview_summary(worker_archive, summary_request, cfg.summary.timezone)
