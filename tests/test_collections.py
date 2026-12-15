@@ -10,7 +10,7 @@ def test_collections_has_one_navigation_entry_and_two_views(browsing_client):
     setup_source(client, archive)
     saved = client.get('/bookmarks')
     header = saved.text.split('</header>', 1)[0]
-    assert 'href="/bookmarks"' in header
+    assert 'href="/bookmarks"' in header and '>资料库</a>' in header
     assert 'href="/knowledge"' not in header
     assert 'href="/tasks"' not in header and 'href="/topics"' not in header
     assert '已收藏' in saved.text and '整理的资料' in saved.text
@@ -18,7 +18,7 @@ def test_collections_has_one_navigation_entry_and_two_views(browsing_client):
     knowledge = client.get('/bookmarks?view=knowledge')
     assert knowledge.status_code == 200
     assert 'id="knowledge-list"' in knowledge.text
-    assert '<h1>收藏</h1>' in knowledge.text
+    assert '<h1>资料库</h1>' in knowledge.text
 
 
 def test_old_knowledge_links_preserve_filters_and_item(browsing_client):
@@ -63,7 +63,7 @@ def test_collection_review_is_a_local_tab(browsing_client):
     features = client.app.state.features
     features.update({'review':True}, features.snapshot()['revision'])
     page = client.get('/bookmarks?view=knowledge').text
-    assert re.search(r'<nav[^>]+aria-label="收藏分类"', page)
+    assert re.search(r'<nav[^>]+aria-label="资料库分类"', page)
     assert 'href="/candidates"' in page
     review = client.get('/candidates').text
     assert re.search(r'href="/bookmarks"[^>]*aria-current="page"', review.split('</header>',1)[0])

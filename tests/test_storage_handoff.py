@@ -40,7 +40,6 @@ def runtime(tmp_path):
     bridge._operations = app.state.operations
     client = TestClient(app)
     client.post('/login', data={'password': 'password123'})
-    app.state.features.update({'reminders': True}, 0)
     yield client, bridge, tmp_path
     archive.close()
 
@@ -59,8 +58,7 @@ def test_handoff_blocks_all_writes_keeps_reads_and_new_runtime_writable(runtime,
     assert response.json()['restart_required'] is True
     for method, url, body in [('PATCH', '/api/groups/123', {}),
         ('PUT', '/api/ai-settings', {'expected_revision':client.app.state.first_use.store.revision,'base_url':'https://example.com','model':'test','api_key':'synthetic'}),
-        ('POST', '/api/desktop-settings/backup-schedule', {'schedule': 'off'}),
-        ('DELETE', '/api/reminder-rules/1', None)]:
+        ('POST', '/api/desktop-settings/backup-schedule', {'schedule': 'off'})]:
         denied = client.request(method, url, json=body)
         assert denied.status_code == 409, (url, denied.text)
         assert '重启' in denied.json()['detail']
@@ -70,10 +68,8 @@ def test_handoff_blocks_all_writes_keeps_reads_and_new_runtime_writable(runtime,
     assert client.get('/api/groups').status_code == 200
     assert client.get('/api/topics').status_code == 404
     assert client.get('/api/tasks').status_code == 404
-    assert client.get('/api/reminders').status_code == 200
-    assert client.get('/api/reminder-rules').status_code == 200
     operations = client.app.state.operations
-    for kind in ('daily', 'sync', 'history_inspection', 'reminder_mutation', 'backup', 'storage_mutation', 'knowledge_mutation'):
+    for kind in ('daily', 'sync', 'history_inspection', 'backup', 'storage_mutation', 'knowledge_mutation'):
         assert not operations.can_start(kind)
         with pytest.raises(OperationBusy, match='重启'):
             with operations.claim(kind):
@@ -135,8 +131,6 @@ def test_pending_usage_and_storage_reads_do_not_change_database(runtime):
     assert client.get('/api/groups').status_code == 200
     assert client.get('/api/ai-usage').status_code == 200
     assert client.get('/api/storage').status_code == 200
-    assert client.get('/api/reminders').status_code == 200
-    assert client.get('/api/reminder-rules').status_code == 200
     assert original.read_bytes() == before
     assert client.app.state.archive.connection.total_changes == changes
 
@@ -184,7 +178,6 @@ def test_notification_worker_holds_claim_on_cancel(runtime, monkeypatch):
 
 
 def test_pending_automatic_checks_do_not_open_archive(runtime, monkeypatch):
-    from qq_digest.reminder_scheduler import run_reminder_check
     from qq_digest.web.history_inspection import run_scheduled_inspection
     from qq_digest.web.storage_handoff import run_notification_queue
     client, bridge, root = runtime
@@ -197,7 +190,6 @@ def test_pending_automatic_checks_do_not_open_archive(runtime, monkeypatch):
     cfg.ntqq.db_dir = root / 'synthetic-ntqq'
     operations = client.app.state.operations
     async def check():
-        assert await run_reminder_check(cfg.archive_path, operations, enabled=lambda: True) is False
         assert await run_scheduled_inspection(cfg, operations) is False
         assert await run_notification_queue(cfg, operations, object()) is None
     asyncio.run(check())
@@ -246,27 +238,6 @@ def test_canceled_http_writer_retains_admission_until_worker_finishes(runtime, m
             assert client.app.state.operations.can_start('storage_mutation')
     asyncio.run(check())
     assert Path(client.app.state.config.ai.ui_api_key_file).read_text(encoding='utf-8') == 'synthetic'
-
-
-def test_pending_archive_qa_source_is_readable(runtime):
-    from datetime import datetime, timezone
-    from qq_digest.models import GroupConfig, NormalizedMessage
-    client, bridge, root = runtime
-    archive = client.app.state.archive
-    archive.upsert_groups([GroupConfig(group_id=11, name='synthetic')])
-    archive.ingest([NormalizedMessage(group_id=11, msg_id='synthetic', sender_qq=1,
-        timestamp=datetime(2026, 10, 5, 12, tzinfo=timezone.utc), collected_at=datetime(2026, 10, 5, tzinfo=timezone.utc),
-        message_type='text', text='接口配置方案A', content_json={})])
-    state = client.app.state.features.snapshot()
-    client.app.state.features.update({'archive_qa': True}, state['revision'])
-    preview = client.post('/api/archive-qa/preview', json={'question': '接口配置如何修改？',
-        'query': '配置', 'group_id': 11, 'date_from': '2026-10-05', 'date_to': '2026-10-06'})
-    assert preview.status_code == 200, preview.text
-    ticket = preview.json()['ticket']
-    bridge.migrate_storage(str(root / 'new-data'))
-    response = client.get(f'/api/archive-qa/sources/{ticket}/s1')
-    assert response.status_code == 200, response.text
-    assert response.json()['msg_id'] == 'synthetic'
 
 
 def test_missing_launcher_does_not_reenable_old_runtime_writes(runtime):

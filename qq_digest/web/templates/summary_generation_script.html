@@ -68,6 +68,7 @@
   }
   function updateRangeSelectionSummary() {
     var count=selectedRangeGroupIds().length,days=rangeDayCount();
+    if(typeof briefReader!=='undefined')briefReader.period();
     if(rangePreviewKey!==rangeScopeKey())document.getElementById('range-result').hidden=true;
     document.getElementById('range-selection-summary').textContent='已选择 '+count+' 个群，共 '+Math.max(days,0)+' 天';
     rangePreviewToken++;rangePreviewData=null;rangePreviewKey='';updateGenerationControls();

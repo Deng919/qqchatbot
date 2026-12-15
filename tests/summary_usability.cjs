@@ -8,7 +8,7 @@ const coverageScript=dashboard.slice(dashboard.indexOf('  function renderDailyCo
  const page=await browser.newPage({viewport:{width:390,height:844}});
  await page.route('http://usability.test/**',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<meta charset="utf-8"><body><style>[hidden]{display:none!important}</style><button id="range-open-btn">生成摘要</button>'+coverage+content+read('group_selector.html')+'</body>'}));
  await page.goto('http://usability.test/reports');
- await page.evaluate(()=>{window.api=()=>new Promise(()=>{});window.refreshDateHints=()=>{};window.formatNumber=String;window.toast=()=>{};window.featureFlags={report_qa:false,report_revisions:false};});
+ await page.evaluate(()=>{window.api=()=>new Promise(()=>{});window.refreshDateHints=()=>{};window.formatNumber=String;window.toast=()=>{};window.featureFlags={report_revisions:false};});
  await page.evaluate(main);
  for(const file of ['summary_reading_script.html','summary_generation_script.html'])await page.evaluate(read(file).replace(/<\/?script>/g,'').replace('  summaryInit();',''));
  await page.addScriptTag({content:coverageScript});

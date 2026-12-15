@@ -2,7 +2,6 @@ import pytest
 from tests.test_web import web_client
 from tests.test_cockpit_only import client,setup_env
 from qq_digest.ai_usage import usage_for
-from tests.test_message_browsing import browsing_client,add_message
 
 
 def login(client):client.post('/login',data={'password':'password123'})
@@ -51,50 +50,3 @@ def test_connection_test_reports_limit_without_request(client,monkeypatch,respx_
     response=client.post('/api/ai-settings/test',json={'expected_revision':client.get('/api/ai-settings').json()['revision']})
     assert response.status_code==429 and '调用已达上限' in response.text
     assert route.call_count==0
-
-
-def test_report_question_exposes_limit_and_preserves_evidence(web_client,monkeypatch,respx_mock,tmp_path):
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-    from qq_digest.models import NormalizedMessage
-    client,_,_=web_client;login(client)
-    cfg=client.app.state.config;cfg.ai.base_url='https://api.deepseek.com'
-    monkeypatch.setenv(cfg.ai.api_key_env,'synthetic')
-    ar=client.app.state.archive
-    stamp=datetime.now(ZoneInfo(cfg.summary.timezone));path=tmp_path/'daily.md';path.write_text('接口发生错误')
-    report=ar.record_report(group_id=123,report_date=stamp.date().isoformat(),markdown_path=path,json_path=tmp_path/'daily.json',candidate_ids=[])
-    ar.ingest([NormalizedMessage(group_id=123,msg_id='budget-message',timestamp=stamp,collected_at=stamp,text='接口发生错误')])
-    usage=usage_for(cfg);usage.update(1,[],0);usage.reserve(cfg.ai.base_url,cfg.ai.model,'summary',30)
-    route=respx_mock.post(cfg.ai.base_url+'/chat/completions').mock(side_effect=AssertionError('limit must block HTTP'))
-    response=client.post(f'/api/reports/daily/{report}/ask',json={'question':'发生了什么错误？'})
-    assert response.status_code==429 and '调用已达上限' in response.text and route.call_count==0
-    assert ar.connection.execute('SELECT text FROM messages WHERE msg_id=?',('budget-message',)).fetchone()[0]=='接口发生错误'
-
-
-def test_archive_question_limit_makes_no_http_request(browsing_client,monkeypatch,respx_mock):
-    from datetime import datetime,timezone
-    from tests.test_archive_qa_web import enable,payload
-    client,ar,cfg=browsing_client;login(client);enable(client)
-    cfg.ai.base_url='https://api.deepseek.com';monkeypatch.setenv(cfg.ai.api_key_env,'synthetic')
-    add_message(ar,'budget-source',datetime(2026,10,5,12,tzinfo=timezone.utc),text='接口配置方案A')
-    service=usage_for(cfg);service.update(1,[],0);service.reserve(cfg.ai.base_url,cfg.ai.model,'summary',30)
-    route=respx_mock.post(cfg.ai.base_url+'/chat/completions').mock(side_effect=AssertionError('limit must block HTTP'))
-    preview=client.post('/api/archive-qa/preview',json=payload()).json()
-    response=client.post('/api/archive-qa/ask',json={'ticket':preview['ticket']})
-    assert response.status_code==429 and '调用已达上限' in response.text and route.call_count==0
-    assert client.get('/api/archive-qa/sources/'+preview['ticket']+'/s1').status_code==200
-
-
-def test_archive_invalid_business_json_is_failed(browsing_client,monkeypatch,respx_mock):
-    import httpx
-    from datetime import datetime,timezone
-    from tests.test_archive_qa_web import enable,payload
-    client,ar,cfg=browsing_client;login(client);enable(client)
-    cfg.ai.base_url='https://api.deepseek.com';monkeypatch.setenv(cfg.ai.api_key_env,'synthetic')
-    add_message(ar,'budget-source',datetime(2026,10,5,12,tzinfo=timezone.utc),text='接口配置方案A')
-    respx_mock.post(cfg.ai.base_url+'/chat/completions').mock(return_value=httpx.Response(200,json={'choices':[{'message':{'content':'{}'}}],
-        'usage':{'prompt_tokens':7,'completion_tokens':1}}))
-    preview=client.post('/api/archive-qa/preview',json=payload()).json()
-    assert client.post('/api/archive-qa/ask',json={'ticket':preview['ticket']}).status_code==200
-    snapshot=usage_for(cfg).snapshot()
-    assert snapshot['failed']==1 and snapshot['input_tokens']==7

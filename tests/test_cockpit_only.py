@@ -19,7 +19,7 @@ from qq_digest.ai.factory import build_ai_client
 from qq_digest.ai.client import AIClient
 from qq_digest.config import AIConfig
 
-@pytest.mark.parametrize('purpose', ['summary','report_qa','archive_qa','vision','connection_test','secondhand'])
+@pytest.mark.parametrize('purpose', ['summary','vision','connection_test','secondhand'])
 def test_every_purpose_uses_single_cockpit_connection(setup_env,monkeypatch,purpose):
     _,cfg,_,_=setup_env
     cfg.ai=AIConfig(base_url='http://127.0.0.1:62406/v1',model='gpt-6.1-sol',api_key_env='COCKPIT_TEST_KEY',

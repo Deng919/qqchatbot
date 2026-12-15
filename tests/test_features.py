@@ -8,9 +8,7 @@ def test_switches_persist_and_do_not_delete_content(tmp_path):
     archive = Archive.open(path)
     service = FeatureService(archive)
     first = service.snapshot()
-    assert all(value for key, value in first['values'].items() if key not in {'reminders', 'archive_qa'})
-    assert first['values']['archive_qa'] is False
-    assert first['values']['reminders'] is False
+    assert all(first['values'].values())
     result = service.update({'bookmarks': False, 'auto_daily': False}, first['revision'])
     assert result['values']['bookmarks'] is False
     archive.close()

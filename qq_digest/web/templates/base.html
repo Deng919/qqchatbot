@@ -384,19 +384,21 @@
 </head>
 <body class="workspace-app{% if request.url.path in ['/','/reports'] %} workspace-reading{% endif %}">
   {% set storage_handoff = storage_handoff | default({}) %}
-  {% set workspace_links = [('reading','阅读摘要','/reports?view=points',true),('secondhand','二手信息','/secondhand',true),('bookmarks','收藏','/bookmarks',true),('reminders','提醒','/reminders',false),('records','运行记录','/overview',true)] %}
+  {% set workspace_links = [('reading','阅读摘要','/reports?view=points',true),('bookmarks','资料库','/bookmarks',true),('secondhand','二手信息','/secondhand',true),('records','运行记录','/overview',true)] %}
   <style>[data-feature-off] { display: none !important; }</style>
   <script>var featureFlags = {{ features | tojson }}, workspaceLinks = {{ workspace_links | tojson }};</script>
   <a class="skip-link" href="#main-content">跳到主要内容</a>
   <header class="global-header">
     <div class="global-header-inner">
-      <a class="brand" href="/">群聊简报 <small>QQ Digest</small></a>
+      <a class="brand" href="/" aria-label="QQ Digest 群聊简报">
+        <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#6556dc"/><path d="M6 17 29 7l-6 22-6-7-5 3 .5-6Z" fill="#dcd9ff"/><path d="m6 17 23-10-16.5 12ZM17 22l12-15-6 22Z" fill="white"/><path d="M12 25 29 7 17 22Z" fill="#a6a0fa"/></svg>
+        QQ Digest</a>
       {% include "primary_navigation.html" %}
     </div>
     <nav id="workspace-tools-area" class="extension-nav" aria-label="扩展功能">
       {% set reading_key, reading_label, reading_url, reading_default = workspace_links[0] %}
       <a href="{{ reading_url }}" data-summary-home onclick="navigateSummaryReading(event)" {% if request.url.path in ['/', '/reports'] %}aria-current="page" class="active"{% endif %}>{{ reading_label }}</a>
-      {% set more_active = request.url.path in ['/secondhand','/candidates','/bookmarks','/reminders','/overview','/failures'] %}
+      {% set more_active = request.url.path in ['/secondhand','/candidates','/bookmarks','/overview','/failures'] %}
       <details id="workspace-more" class="workspace-more{% if more_active %} has-active{% endif %}" open>
         <summary class="workspace-more-summary">更多</summary>
         <div class="workspace-more-menu">
@@ -411,9 +413,10 @@
     </nav>
     {% if request.url.path in ['/','/reports'] %}
     <section class="inbox-sidebar-groups" aria-label="按群查看摘要">
-      <div class="inbox-sidebar-label">关注的群聊</div>
+      <div class="inbox-sidebar-label">我的群聊 <a href="/groups" aria-label="管理群聊" title="管理群聊">＋</a></div>
+      <label class="group-quick-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input id="brief-find-group" type="search" placeholder="筛选群聊" aria-label="筛选群聊" autocomplete="off"></label>
       <div id="inbox-group-list"><span class="header-meta">正在读取群聊…</span></div>
-      <a class="inbox-manage-groups" href="/groups">＋ 管理群聊</a>
+
     </section>
     {% endif %}
   </header>
@@ -466,7 +469,7 @@
             + formatNumber(data.messages_inserted) + ' 条消息';
         }
         function api(method, url, body, options) {
-          if (url.includes('group_ids=__empty__') || (body && Array.isArray(body.group_ids) && !body.group_ids.length && !url.startsWith('/api/reminder-rules'))) {
+          if (url.includes('group_ids=__empty__') || (body && Array.isArray(body.group_ids) && !body.group_ids.length)) {
             toast('请选择至少一个群聊','error');
             return Promise.reject(new Error('请选择至少一个群聊'));
           }
@@ -568,7 +571,7 @@
 
   // Existing overlays share only accessibility behavior; business state stays in each page.
   (function(){
-    var selector='dialog,[role="dialog"][aria-modal="true"],#candidate-detail,#range-summary-panel,#report-qa-dialog,#summary-source-panel';
+    var selector='dialog,[role="dialog"][aria-modal="true"],#candidate-detail,#range-summary-panel,#summary-source-panel';
     var stack=[],inertBefore=new Map(),overflowBefore=null,opener=null,baseOverflow=document.body.style.overflow,backdropPress=null;
     function outside(panel,event){var rect=panel.getBoundingClientRect();return event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom;}
     function visible(panel){return panel.tagName==='DIALOG'?panel.open:!panel.hidden&&panel.getClientRects().length>0;}

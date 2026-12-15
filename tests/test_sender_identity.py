@@ -106,35 +106,23 @@ def test_modern_legacy_uses_sender_column_instead_of_group_number(ntqq_dbs):
     assert rows[0].sender_qq==45678 and rows[0].content_json['sender_uid']=='u_sender'
 
 
-def test_search_browsing_and_qa_sources_share_safe_identity(identities,tmp_path):
+def test_search_and_browsing_share_safe_identity(identities,tmp_path):
     from qq_digest.message_browsing import browse_messages
     from qq_digest.search import search_archive
-    from qq_digest.archive_qa import ArchiveQAService
     ar=Archive.open(tmp_path/'surfaces.sqlite');ar.upsert_groups([GroupConfig(group_id=11,name='合成群')])
     now=datetime(2026,10,7,tzinfo=timezone.utc)
     ar.ingest([NormalizedMessage(msg_id='one',group_id=11,text='接口配置方案',timestamp=now,collected_at=now,content_json={'sender_uid':'u_a'})])
     enrich_archive_senders(ar,SenderIdentityResolver(identities))
     assert search_archive(ar,query='接口',kind='message')['results'][0]['sender_label']=='本群名片 · 12345'
     assert browse_messages(ar,date_from='2026-10-07',date_to='2026-10-07')['results'][0]['sender_name']=='本群名片'
-    service=ArchiveQAService(ar);data=service.preview(owner='test',question='接口配置？',query='接口',group_id=11,date_from='2026-10-07',date_to='2026-10-07')
-    assert data['messages'][0]['sender_label']=='本群名片 · 12345'
-    assert 'content_json' not in data['messages'][0]
-    class FakeClient:
-        def chat(self,prompt):
-            sent=json.loads(prompt[1]['content'])['messages'][0]
-            assert sent['sender_name']=='本群名片' and sent['sender_qq']==12345
-            assert '优先使用当前群的群名片或群昵称' in prompt[0]['content']
-            return {'answer':'合成回答','source_ids':['s1']}
-    assert service.ask(data['ticket'],'test',FakeClient())['sources'][0]['sender_name']=='本群名片'
-    ar.connection.execute('UPDATE messages SET content_json=?',('{"sender_name":"修改名称"}',));ar.connection.commit()
-    with pytest.raises(ValueError,match='变化'):service.source(data['ticket'],'test','s1')
     ar.close()
 
 
-def test_archive_qa_templates_are_packaged(tmp_path):
+def test_packaged_templates_match_collection_features(tmp_path):
     from scripts.build_desktop import build_command
     command=build_command(tmp_path)
-    for name in ('archive_qa.html','archive_qa_script.html','archive_qa_style.html'):
+    assert not any('archive_qa' in value or 'reminders' in value for value in command)
+    for name in ('workspace_skin.html','brief_landscape.html','brief_reader.html'):
         assert any(value.endswith(name+';qq_digest/web/templates') for value in command)
 
 
@@ -160,17 +148,3 @@ def test_reimport_mapping_only_adds_qq_without_a_name(tmp_path):
     ar.ingest([message]);ar.ingest([message.model_copy(update={'sender_qq':12345})])
     assert ar.connection.execute('SELECT sender_qq FROM messages').fetchone()[0]==12345
     ar.close()
-
-
-def test_report_question_source_displays_identity(tmp_path):
-    from qq_digest.report_qa import ReportEvidence,answer_report_question
-    now=datetime(2026,10,7,tzinfo=timezone.utc)
-    message=NormalizedMessage(msg_id='one',group_id=11,text='正文',timestamp=now,collected_at=now,sender_qq=12345,content_json={'sender_name':'本群名片'})
-    class FakeClient:
-        def chat(self,prompt):
-            assert '本群名片 · 12345' in prompt[1]['content']
-            assert '优先使用当前群的群名片或群昵称' in prompt[0]['content']
-            return {'answer':'合成回答','source_ids':['one']}
-    result=answer_report_question(ReportEvidence(11,'2026-10-07','2026-10-07',tmp_path/'missing.md',[message]),'谁发的？',[],FakeClient())
-    assert result['sources'][0]['sender_label']=='本群名片 · 12345'
-    assert 'content_json' not in result['sources'][0]

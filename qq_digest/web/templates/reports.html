@@ -3,8 +3,9 @@
 {% block page_title %}群聊简报{% endblock %}
 {% block page_description %}{% endblock %}
 {% block actions %}
+  {% include "summary_reading_controls.html" %}
   <details class="brief-views" id="brief-views">
-    <summary class="btn" id="brief-mode">阅读方式</summary>
+    <summary id="brief-mode" title="阅读方式和报告管理" aria-label="阅读方式和报告管理"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M10 10v10"/></svg><span id="brief-mode-name">阅读方式</span></summary>
     <div class="summary-view-tabs" role="group" aria-label="阅读方式">
       <button class="btn" id="summary-points-tab" type="button" aria-pressed="true" onclick="briefReader.view('points')">事件简报</button>
       <button class="btn" id="brief-cards" type="button" onclick="briefReader.view('cards')">群聊卡片</button>
@@ -12,24 +13,42 @@
       <button class="btn" id="summary-manage-tab" type="button" aria-pressed="false" onclick="briefReader.view('manage')">管理报告</button>
     </div>
   </details>
-  <button class="btn btn-primary" id="range-open-btn" type="button" onclick="openRangeSummary()">生成摘要</button>
+  <button class="btn btn-primary" id="range-open-btn" type="button" onclick="openRangeSummary()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4Z"/><path d="M19 2v6m-3-3h6"/></svg>生成摘要</button>
 {% endblock %}
 {% block content %}
 {% include "message_context_script.html" %}
-{% include "summary_reading_controls.html" %}
+    <button class="btn btn-sm" id="summary-return-reading" type="button" onclick="summaryReturnToReading()" hidden>返回之前阅读</button>
+<section id="summary-run-result" data-refresh-region="content" class="summary-result" role="status" hidden><p id="summary-run-message"></p>
+  <div id="summary-generation-progress" class="generation-progress" hidden>
+    {% with progress_prefix="summary" %}{% include "progress_meter.html" %}{% endwith %}
+  </div><div id="summary-run-actions" class="actions"></div>
+</section>
+
 <div id="inbox-workspace" class="inbox-workspace">
 <div class="inbox-list-column">
 <section id="summary-reading-section" aria-label="摘要内容">
   <div id="brief-heading" hidden>
-    <div><h2 id="brief-date"></h2><p id="brief-scope"></p></div>
+    <div class="brief-cover">
+      {% include "brief_landscape.html" %}
+      <div class="cover-copy">
+        <p id="brief-scope"></p>
+        <button type="button" id="brief-date" aria-label="选择简报日期" title="选择简报日期"></button>
+        <div id="brief-stats"></div>
+      </div>
+    </div>
+    <div class="brief-bar">
     <div class="brief-tabs" role="group" aria-label="事件筛选">
       <button type="button" data-focus="top" aria-pressed="true">速览</button>
       <button type="button" data-focus="all" aria-pressed="false">全部</button>
       <button type="button" data-focus="action" aria-pressed="false">通知与行动</button>
       <button type="button" data-focus="open" aria-pressed="false">待确认</button>
     </div>
+    <button type="button" class="brief-density" aria-pressed="false" id="brief-density"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5"/></svg><span>只看标题</span></button>
+    </div>
   </div>
   <p id="summary-reading-count" class="header-meta" aria-live="polite"></p>
+  <div id="brief-legacy" hidden></div>
+  <nav id="brief-index" aria-label="本页目录" hidden></nav>
   <p id="summary-reading-warning" class="summary-warning" role="status" hidden></p>
   <div id="summary-points" data-refresh-region="replace" class="summary-cards" aria-live="polite" tabindex="-1"><div class="empty">正在读取摘要要点…</div></div>
   <div id="summary-groups" data-refresh-region="content" class="summary-cards" hidden aria-live="polite"></div>
@@ -64,8 +83,7 @@
       <details class="summary-report-tools"><summary id="summary-coverage-label">消息范围与统计</summary>
       <section id="report-completeness" class="coverage-notice" aria-label="报告覆盖范围" aria-live="polite"></section>
       </details>
-      <details class="summary-report-tools" {% if not features.get('report_qa',true) and not features.get('report_revisions',true) %}data-feature-off{% endif %}><summary>更多操作</summary>
-      <button class="btn btn-sm" id="report-qa-open" {% if not features.get('report_qa',true) %}data-feature-off{% endif %} type="button" onclick="openReportQA()">询问这份摘要</button>
+      <details class="summary-report-tools" {% if not features.get('report_revisions',true) %}data-feature-off{% endif %}><summary>版本与纠错</summary>
       <section id="report-revisions" class="revision-panel" aria-label="版本与纠错" {% if not features.get('report_revisions',true) %}data-feature-off{% endif %}>
         <div class="revision-heading"><h3>版本与纠错</h3><label for="revision-select">查看版本</label><select class="input" id="revision-select" onchange="selectReportVersion()"></select></div>
         <p id="revision-notice" role="status"></p>
@@ -112,29 +130,22 @@
     <fieldset id="range-summary-fields">
       <div class="field" hidden><label for="range-group-search">群组</label><input class="input" id="range-group-search" type="search" placeholder="搜索已启用群组" oninput="filterRangeGroups()"></div>
       <div class="range-group-actions" hidden><button class="btn btn-sm" type="button" onclick="selectVisibleRangeGroups(true)">选择可见群</button><button class="btn btn-sm" type="button" onclick="selectVisibleRangeGroups(false)">清除可见群</button></div>
+      <div class="range-step">选择群聊</div>
       <div id="range-group-list" class="range-group-list" aria-label="选择群组"><div class="empty">加载群组...</div></div>
-      <div class="field"><label for="range-time-mode">摘要时间</label><select class="input" id="range-time-mode" onchange="setRangeDates(this.value)"><option value="today">今天</option><option value="week">最近七天</option><option value="custom">自定义</option></select></div>
+      <div class="range-step">摘要时间</div>
+      <div class="range-picks" role="group" aria-label="摘要时间"><button type="button" data-period="today">今天</button><button type="button" data-period="week">最近七天</button><button type="button" data-period="custom">自定义</button></div>
+      <div class="field" hidden><label for="range-time-mode">摘要时间</label><select class="input" id="range-time-mode" onchange="setRangeDates(this.value)"><option value="today">今天</option><option value="week">最近七天</option><option value="custom">自定义</option></select></div>
       <div class="range-date-grid">
         <div class="field"><label for="range-start-date">开始日期</label><input class="input" id="range-start-date" type="date" required oninput="rangeFormDirty=true" onchange="onRangeDateChange()"></div>
         <div class="field"><label for="range-end-date">结束日期</label><input class="input" id="range-end-date" type="date" required oninput="rangeFormDirty=true" onchange="onRangeDateChange()"></div>
       </div>
       <div id="range-selection-summary" class="range-selection-summary">已选择 0 个群，共 1 天</div>
-      <label class="brief-history-option"><input type="checkbox" id="range-background"> 补读前 3 天的相关对话</label>
-      <p class="header-meta">开启后，会将同群匹配到的早期原话一并发给 Cockpit，只用于补充前情。</p>
+      <label class="brief-history-option"><span>补读前 3 天的相关对话<small>将同群匹配到的早期原话一并发给 Cockpit，补充前情。</small></span><input type="checkbox" role="switch" id="range-background"></label>
       <section class="range-input-preview" aria-label="本地消息预览"><p id="range-preview-status" role="status">选择群聊后查看消息数量。</p><div id="range-preview-groups" data-refresh-region="content"></div><p class="header-meta">最多选 7 天。所选消息将发送到 Cockpit，按事件整理成简报。</p><div id="range-preview-actions" class="actions"></div></section>
     </fieldset>
     <div id="range-result" class="range-result" role="status" hidden></div>
-    <div class="range-panel-footer"><button class="btn" type="button" onclick="closeRangeSummary()">收起，继续阅读</button><button class="btn btn-primary" id="range-submit-btn" type="submit" disabled>开始生成</button></div>
+    <div class="range-panel-footer"><button class="range-dismiss" type="button" onclick="closeRangeSummary()">收起，继续阅读</button><button class="btn btn-primary" id="range-submit-btn" type="submit" disabled>开始生成</button></div>
   </form>
-</aside>
-
-<div id="report-qa-backdrop" class="range-summary-backdrop" hidden onclick="closeReportQA()"></div>
-<aside id="report-qa-dialog" class="report-qa-dialog" data-backdrop-id="report-qa-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="report-qa-title">
-  <div class="range-panel-header"><div><h2 id="report-qa-title">询问这份报告</h2><p id="report-qa-scope"></p></div><button class="btn btn-sm" type="button" onclick="closeReportQA()" aria-label="关闭问答">关闭</button></div>
-  <p class="report-qa-privacy">相关聊天片段会发送到 Cockpit；对话不保存。</p>
-  <div id="report-qa-messages" data-refresh-region="content" class="report-qa-messages" aria-live="polite"></div>
-  <div id="report-qa-sources" data-refresh-region="content" class="report-qa-sources"></div>
-  <form id="report-qa-form" onsubmit="askReport(event)"><label for="report-qa-question">你的问题</label><textarea class="input" id="report-qa-question" maxlength="2000" rows="3" required placeholder="例如：这次 503 错误后来解决了吗？"></textarea><button class="btn btn-primary" id="report-qa-submit" type="submit">发送问题</button></form>
 </aside>
 
 <style>
@@ -195,45 +206,33 @@
   .range-input-preview { padding:12px; margin-top:12px; border:1px solid var(--border); border-radius:8px; font-size:13px; line-height:1.65; }
   .range-input-preview p { margin:0 0 8px; } .range-preview-row { display:flex; justify-content:space-between; gap:12px; overflow-wrap:anywhere; border-top:1px solid var(--border); padding:6px 0; }
   .range-panel-footer { position: sticky; bottom: -18px; margin: 18px -18px -18px; padding: 12px 18px; display: flex; justify-content: flex-end; gap: 8px; background: var(--surface); border-top: 1px solid var(--border); }
-  .report-qa-dialog { position: fixed; z-index: 41; right: 18px; top: 70px; bottom: 18px; width: min(560px, calc(100vw - 36px)); display: flex; flex-direction: column; gap: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 24px 64px rgb(18 25 21 / .24); }
-  .report-qa-dialog[hidden] { display: none; }
-  .report-qa-privacy { margin: 0; padding: 10px; border-radius: var(--radius); background: var(--surface-subtle); color: var(--text-soft); font-size: 12px; line-height: 1.5; }
-  .report-qa-messages { flex: 1; min-height: 100px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; }
-  .report-qa-entry { padding: 10px 0; border-bottom: 1px solid var(--border); }
-  .report-qa-entry strong { display: block; margin-bottom: 3px; }
-  .report-qa-sources { max-height: 150px; overflow-y: auto; color: var(--text-soft); font-size: 12px; overflow-wrap: anywhere; }
-  .report-qa-sources details { margin: 5px 0; }
-  #report-qa-form { display: grid; gap: 8px; }
-  #report-qa-question { width: 100%; resize: vertical; min-height: 76px; }
-  #report-qa-submit { justify-self: end; }
   @media (max-width: 1400px) { .report-layout.has-detail { grid-template-columns: 1fr; } }
-  @media (max-width: 700px) { .report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .report-filters button { grid-column: 1 / -1; } .report-table { min-width: 0; } .range-summary-panel, .report-qa-dialog { inset: 104px 10px 10px; width: auto; padding: 15px; } .range-panel-footer { bottom: -15px; margin: 16px -15px -15px; padding: 11px 15px; } }
+  @media (max-width: 700px) { .report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .report-filters button { grid-column: 1 / -1; } .report-table { min-width: 0; } .range-summary-panel { inset: 104px 10px 10px; width: auto; padding: 15px; } .range-panel-footer { bottom: -15px; margin: 16px -15px -15px; padding: 11px 15px; } }
   @media (max-width: 430px) { .range-date-grid { grid-template-columns: 1fr; } }
 </style>
 {% include "summary_reading_style.html" %}
 <script>
-  var qaReport = null, qaHistory = [], qaOpener = null, qaRequestToken = 0, qaBusy = false, reportSelectionToken = 0, sourceRequestToken = 0;
+  var selectedReport = null, reportSelectionToken = 0, sourceRequestToken = 0;
   var reportPage = 1, reportLoadToken = 0;
   var revisionReport = null, revisionPage = 1, revisionLoadToken = 0, revisionBusy = false;
   function revisionPath(report) { return '/api/reports/' + report.kind + '/' + report.id; }
   function reportFeatureEnabled(name) { return typeof featureFlags === 'undefined' || featureFlags[name] !== false; }
-  function revisionIsCurrent() { return !reportFeatureEnabled('report_revisions') ? !!qaReport : revisionReport && revisionReport.viewing_version === revisionReport.current_version; }
+  function revisionIsCurrent() { return !reportFeatureEnabled('report_revisions') ? !!selectedReport : revisionReport && revisionReport.viewing_version === revisionReport.current_version; }
   function revisionControls() {
     var disabled = revisionBusy || !revisionIsCurrent();
     document.getElementById('correction-fields').disabled = disabled;
     document.getElementById('regeneration-fields').disabled = disabled;
-    document.getElementById('report-qa-open').disabled = !reportFeatureEnabled('report_qa') || !revisionIsCurrent();
     document.querySelectorAll('#report-corrections button').forEach(function(button) { button.disabled = revisionBusy; });
   }
   function changeRevisionPage(step) { revisionPage += step; loadReportRevisions(reportSelectionToken); }
   function loadReportRevisions(selectionToken) {
     if (!reportFeatureEnabled('report_revisions')) { revisionControls(); return Promise.resolve(); }
-    if (!qaReport) return;
-    var report = {kind:qaReport.kind,id:qaReport.id}, token = ++revisionLoadToken;
+    if (!selectedReport) return;
+    var report = {kind:selectedReport.kind,id:selectedReport.id}, token = ++revisionLoadToken;
     return Promise.all([api('GET',revisionPath(report)+'/versions?page='+revisionPage),api('GET',revisionPath(report)+'/corrections')]).then(function(results) {
       if (selectionToken !== reportSelectionToken || token !== revisionLoadToken) return;
       var data = results[0], notes = results[1].corrections;
-      if(data.current_version !== qaReport.current_version) {
+      if(data.current_version !== selectedReport.current_version) {
         revisionReport=null; revisionControls();
         document.getElementById('revision-notice').textContent='报告已更新，正在读取对应版本的正文...';
         viewReport(report.kind,report.id); return;
@@ -264,17 +263,16 @@
     if (!revisionReport || revisionBusy) return;
     var version = Number(document.getElementById('revision-select').value), report = revisionReport;
     if (version===report.current_version) { viewReport(report.kind,report.id); return; }
-    closeReportQA(); var token = ++reportSelectionToken;
+    var token = ++reportSelectionToken;
     sourceRequestToken += 1;
     revisionReport.viewing_version=version; revisionControls();
     document.getElementById('report-content').textContent='正在读取历史版本...';
     ['report-completeness','report-evidence','report-source-context'].forEach(function(id) { document.getElementById(id).hidden=true; });
     api('GET',revisionPath(report)+'/versions/'+version).then(function(data) {
       if (token!==reportSelectionToken) return;
-      closeReportQA();
       revisionReport.viewing_version=version;
       summaryRenderMarkdown(data.markdown===null?'该版本正文无法读取，不能恢复原内容。':data.markdown);
-      document.getElementById('revision-notice').textContent='正在查看只读历史 v'+version+' · '+new Date(data.created_at).toLocaleString('zh-CN')+' · '+data.reason+(!data.content_available?' · 内容不完整':'')+'。问答和来源请回到当前版本查看。';
+      document.getElementById('revision-notice').textContent='正在查看只读历史 v'+version+' · '+new Date(data.created_at).toLocaleString('zh-CN')+' · '+data.reason+(!data.content_available?' · 内容不完整':'')+'。请回到当前版本查看原消息。';
       ['report-completeness','report-evidence','report-source-context'].forEach(function(id) { document.getElementById(id).hidden=true; });
       revisionControls();
     }).catch(function(error) { if(token===reportSelectionToken) { var message='历史版本读取失败：'+error.message; document.getElementById('report-content').textContent=message; var notice=document.getElementById('revision-notice');notice.textContent=message;var retry=document.createElement('button');retry.type='button';retry.className='btn btn-sm';retry.textContent='重试读取';retry.onclick=selectReportVersion;notice.appendChild(retry);revisionControls(); } });
@@ -340,11 +338,11 @@
     summaryNavigationToken++;
     if(!summaryDetailActive){summaryBrowseScroll=summaryPendingScroll!==null?summaryPendingScroll:summaryScrollPosition();summaryReportOpener=document.activeElement;}
     var selectionToken = ++reportSelectionToken;
-    closeReportQA(); qaReport = null;
+    selectedReport = null;
     revisionReport=null; revisionPage=1; revisionLoadToken+=1; revisionControls();
     api('GET', '/api/reports/' + kind + '/' + Number(reportId)).then(function(d) {
       if (selectionToken !== reportSelectionToken || window.workspaceHistoryRestoring) return;
-      qaReport = {kind: kind, id: Number(reportId), current_version:d.current_version, group_id:d.group_id, group_name: d.group_name, start: d.window_start_date, end: d.window_end_date};
+      selectedReport = {kind: kind, id: Number(reportId), current_version:d.current_version, group_id:d.group_id, group_name: d.group_name, start: d.window_start_date, end: d.window_end_date};
       document.getElementById('report-detail').hidden = false; document.getElementById('report-layout').classList.add('has-detail'); summaryRenderMarkdown(d.display_markdown||d.markdown);
       summaryEnterDetail(d,kind,Number(reportId));
       renderReportEvidence(d);
@@ -354,7 +352,7 @@
       if(typeof inboxAutoReadReport==='function')inboxAutoReadReport(kind,Number(reportId),d.group_id,function(){return selectionToken===reportSelectionToken&&summaryDetailActive;});
     }).catch(function(e) { if (selectionToken === reportSelectionToken) summaryShowResult('摘要打开失败：'+e.message,'failed'); });
   }
-  function closeReport() { var wasOpen=!document.getElementById('report-detail').hidden;reportSelectionToken += 1; sourceRequestToken += 1; closeReportQA(); qaReport = null; revisionReport=null; revisionLoadToken+=1; document.getElementById('report-detail').hidden = true; document.getElementById('report-layout').classList.remove('has-detail'); document.getElementById('report-source-context').hidden = true;if(wasOpen)summaryLeaveDetail(); }
+  function closeReport() { var wasOpen=!document.getElementById('report-detail').hidden;reportSelectionToken += 1; sourceRequestToken += 1; selectedReport = null; revisionReport=null; revisionLoadToken+=1; document.getElementById('report-detail').hidden = true; document.getElementById('report-layout').classList.remove('has-detail'); document.getElementById('report-source-context').hidden = true;if(wasOpen)summaryLeaveDetail(); }
   function coverageBadge(data) {
     data = data || {};
     if(data.status==='normal')return '';
@@ -406,66 +404,14 @@
     });
   }
   function openReportRelated(sourceIds) {
-    if (!qaReport || !revisionIsCurrent()) return;
-    var report=qaReport,token=++sourceRequestToken,host=document.getElementById('report-source-context');host.hidden=false;
+    if (!selectedReport || !revisionIsCurrent()) return;
+    var report=selectedReport,token=++sourceRequestToken,host=document.getElementById('report-source-context');host.hidden=false;
     mountRelatedMessages(host,{groupId:report.group_id,sourceIds:sourceIds,version:report.current_version,
       url:'/api/reports/'+report.kind+'/'+report.id+'/related-messages',
-      isCurrent:function(){return token===sourceRequestToken&&qaReport===report&&revisionIsCurrent()&&!host.hidden;}});
+      isCurrent:function(){return token===sourceRequestToken&&selectedReport===report&&revisionIsCurrent()&&!host.hidden;}});
     host.scrollIntoView({block:'nearest'});
   }
-  function openReportQA() {
-    if (!reportFeatureEnabled('report_qa')) return;
-    if (!qaReport || !revisionIsCurrent()) return;
-    qaOpener = document.activeElement; qaHistory = [];
-    document.getElementById('report-qa-messages').textContent = '';
-    document.getElementById('report-qa-sources').textContent = '';
-    document.getElementById('report-qa-question').value = '';
-    document.getElementById('report-qa-scope').textContent = qaReport.group_name + ' · ' + qaReport.start + (qaReport.start === qaReport.end ? '' : ' 至 ' + qaReport.end);
-    document.getElementById('report-qa-dialog').hidden = false;
-    document.getElementById('report-qa-backdrop').hidden = false;
-    document.getElementById('report-qa-question').focus();
-  }
-  function closeReportQA() {
-    qaRequestToken += 1; qaHistory = []; qaBusy = false;
-    document.getElementById('report-qa-dialog').hidden = true;
-    document.getElementById('report-qa-backdrop').hidden = true;
-    document.getElementById('report-qa-messages').textContent = '';
-    document.getElementById('report-qa-sources').textContent = '';
-    document.getElementById('report-qa-question').value = '';
-    document.getElementById('report-qa-submit').disabled = false;
-    if (qaOpener && typeof qaOpener.focus === 'function') qaOpener.focus();
-    qaOpener = null;
-  }
-  function appendQAMessage(label, content) {
-    var entry = document.createElement('div'), heading = document.createElement('strong'), body = document.createElement('div');
-    entry.className = 'report-qa-entry'; heading.textContent = label; body.textContent = content;
-    entry.appendChild(heading); entry.appendChild(body);
-    var list = document.getElementById('report-qa-messages'); list.appendChild(entry); list.scrollTop = list.scrollHeight;
-  }
-  function renderQASources(data) {
-    var container = document.getElementById('report-qa-sources'), block = document.createElement('section');
-    var note = document.createElement('div'); note.textContent = '第 ' + (Math.floor(qaHistory.length / 2) + 1) + ' 次回答：参考 ' + data.context_message_count + ' 条原始消息' + (data.context_truncated ? '（已按问题筛选）' : '') + '。'; block.appendChild(note);
-    (data.sources || []).forEach(function(source, index) {
-      var details = document.createElement('details'), summary = document.createElement('summary'), excerpt = document.createElement('div');
-      summary.textContent = '关联的消息 · ' + source.timestamp + ' · ' + formatMessageSender(source);
-      excerpt.textContent = source.excerpt; details.appendChild(summary); details.appendChild(excerpt); block.appendChild(details);
-    });
-    container.appendChild(block); container.scrollTop = container.scrollHeight;
-  }
-  function askReport(event) {
-    if (!reportFeatureEnabled('report_qa')) { event.preventDefault(); return; }
-    event.preventDefault(); if (!qaReport || qaBusy || !revisionIsCurrent()) return;
-    var input = document.getElementById('report-qa-question'), question = input.value.trim(); if (!question) return;
-    var report = qaReport, requestToken = ++qaRequestToken, history = qaHistory.slice(-6);
-    qaBusy = true; document.getElementById('report-qa-submit').disabled = true;
-    api('POST', '/api/reports/' + report.kind + '/' + report.id + '/ask', {question: question, history: history, expected_version:report.current_version}).then(function(data) {
-      if (requestToken !== qaRequestToken) return;
-      appendQAMessage('你', question); appendQAMessage('Cockpit', data.answer);
-      renderQASources(data); qaHistory.push({role: 'user', content: question}, {role: 'assistant', content: data.answer}); qaHistory = qaHistory.slice(-6); if (input.value.trim() === question) input.value = '';
-    }).catch(function(error) { if (requestToken === qaRequestToken) toast('问答失败: ' + error.message, 'error'); })
-      .finally(function() { if (requestToken === qaRequestToken) { qaBusy = false; document.getElementById('report-qa-submit').disabled = false; input.focus(); } });
-  }
-  document.addEventListener('keydown', function(event) { if (event.key === 'Escape' && !document.getElementById('report-qa-dialog').hidden) closeReportQA(); else if (event.key === 'Escape' && !document.getElementById('range-summary-panel').hidden) closeRangeSummary(); });
+  document.addEventListener('keydown', function(event) { if (event.key === 'Escape' && !document.getElementById('range-summary-panel').hidden) closeRangeSummary(); });
 </script>
 {% include "summary_progress_script.html" %}
 {% include "summary_generation_script.html" %}

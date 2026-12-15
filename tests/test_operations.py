@@ -50,11 +50,9 @@ def test_claim_releases_state_after_exception():
         "backup_running": False,
         "storage_mutation_running": False,
         "topic_mutation_running": False,
-        "reminder_mutation_running": False,
         "bookmark_mutation_running": False,
         "setup_mutation_running": False,
         "version_mutation_running": False,
-        "archive_qa_running": False,
         "mycortex_running": False,
     }
 
@@ -82,7 +80,7 @@ def test_preferences_work_during_summary_without_unlocking_storage(tmp_path,back
             executor.submit(preference).result()
 
 
-@pytest.mark.parametrize('exclusive',['backup','storage_mutation','version_mutation','collect','sync','archive_qa'])
+@pytest.mark.parametrize('exclusive',['backup','storage_mutation','version_mutation','collect','sync'])
 def test_preferences_still_respect_exclusive_tasks(exclusive):
     operations=OperationCoordinator()
     with operations.claim(exclusive):

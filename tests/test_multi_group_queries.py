@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 import pytest
 
 from qq_digest.archive import Archive
-from qq_digest.archive_qa import ArchiveQAService
 from qq_digest.candidates import CandidateService
 from qq_digest.knowledge_library import KnowledgeLibrary
 from qq_digest.models import GroupConfig, NormalizedMessage
@@ -70,41 +69,12 @@ def test_candidate_and_knowledge_scope_precedes_limits(seeded):
 
 
 
-def test_qa_preview_freezes_selected_scope_and_sources(seeded):
-    service = ArchiveQAService(seeded)
-    groups = [11, 33]
-    data = service.preview(owner='owner', question='配置方案？', query='配置', group_ids=groups,
-                           date_from='2026-10-06', date_to='2026-10-07')
-    assert data['scope']['group_ids'] == [11, 33]
-    assert data['matched_count'] == 24
-    assert {m['group_id'] for m in data['messages']} == {11, 33}
-    groups.append(22)
-    data['scope']['group_ids'].append(22)
-    class AI:
-        def chat(self, messages):
-            prompt = json.loads(messages[1]['content'])
-            assert prompt['scope']['group_ids'] == [11, 33]
-            assert {m['group_id'] for m in prompt['messages']} == {11, 33}
-            return {'answer': '配置已确认', 'source_ids': ['s1', 's999']}
-    result = service.ask(data['ticket'], 'owner', AI())
-    assert result['scope']['group_ids'] == [11, 33]
-    source = service.source(data['ticket'], 'owner', 's1')
-    assert source['group_id'] in (11, 33) and source['scope']['group_ids'] == [11, 33]
-    with pytest.raises(LookupError):
-        service.source(data['ticket'], 'owner', 's999')
-    with pytest.raises(LookupError):
-        service.preview(owner='owner', question='配置方案？', group_ids=[11, 999],
-                        date_from='2026-10-06', date_to='2026-10-07')
-
-
 @pytest.mark.parametrize('scope', [{'group_ids': []}, {'group_id': 11, 'group_ids': [33]}])
 def test_all_query_services_reject_ambiguous_or_empty_selection(seeded, scope):
     for query in (
         lambda: search_archive(seeded, query='配置', **scope),
         lambda: CandidateService(seeded).query(**scope),
         lambda: KnowledgeLibrary(seeded, None).list_items(**scope),
-        lambda: ArchiveQAService(seeded).preview(owner='owner', question='配置方案？',
-            date_from='2026-10-06', date_to='2026-10-07', **scope),
     ):
         with pytest.raises(ValueError):
             query()
@@ -124,13 +94,11 @@ def route_client(seeded):
     from qq_digest.operations import OperationCoordinator
     from qq_digest.web.search_routes import add_search_routes
     from qq_digest.web.knowledge_routes import add_knowledge_routes
-    from qq_digest.web.archive_qa_routes import add_archive_qa_routes
     app = FastAPI()
     args = dict(archive=seeded, config=None, require_login=lambda: None)
     ops = OperationCoordinator()
     add_search_routes(app, **args)
     add_knowledge_routes(app, **args, knowledge=None, templates=None, operations=ops)
-    add_archive_qa_routes(app, **args, templates=None, operations=ops)
     with TestClient(app) as client:
         yield client
 
@@ -147,16 +115,3 @@ def test_routes_use_repeated_group_ids_and_reject_conflicts(route_client, url, k
     assert response.status_code == 422
     assert route_client.get(url, params={'group_ids': ''}).status_code == 422
     assert route_client.get(url, params={'group_ids': str(2**63)}).status_code == 422
-
-
-def test_qa_route_validates_json_scope_before_preview(route_client):
-    payload = dict(question='配置方案？', query='配置', group_ids=[11, 33],
-                   date_from='2026-10-06', date_to='2026-10-07')
-    response = route_client.post('/api/archive-qa/preview', json=payload)
-    assert response.status_code == 200
-    assert response.json()['scope']['group_ids'] == [11, 33]
-    assert response.json()['matched_count'] == 24
-    for override in ({'group_ids': []}, {'group_ids': [True]}, {'group_id': False},
-                     {'group_id': 22}, {'group_ids': [2**63]}):
-        response = route_client.post('/api/archive-qa/preview', json={**payload, **override})
-        assert response.status_code == 422

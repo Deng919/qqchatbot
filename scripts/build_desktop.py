@@ -20,7 +20,7 @@ TEMPLATES = (
     "base.html", "appearance.html", "appearance_control.html", "workspace_history.html", "candidates.html", "collect.html",
     "dashboard.html", "failures.html", "groups.html", "login.html", "reports.html", "search.html",
     "settings.html", "summary_reading_controls.html", "summary_reading_style.html",
-    "summary_reading_script.html", "brief_reader.html", "brief_style.html",
+    "summary_reading_script.html", "brief_reader.html", "brief_style.html", "brief_landscape.html", "workspace_skin.html",
     "inbox_workspace_style.html", "inbox_reading_script.html", "summary_deck_motion.html",
     "secondhand.html", "secondhand_script.html",
     "summary_generation_script.html",
@@ -34,12 +34,10 @@ TEMPLATES = (
     "find_style.html", "find_helpers.html", "find_script.html",
     "message_context_script.html", "attachment_controls.html",
     "knowledge.html", "knowledge_script.html", "knowledge_save.html",
-    "reminders.html", "reminders_script.html",
     "bookmarks.html", "bookmarks_script.html", "bookmark_actions.html", "action_icons.html",
     "mycortex_actions.html", "source_health.html",
     "first_use.html", "first_use_script.html",
     "desktop_updates.html", "desktop_updates_script.html",
-    "archive_qa.html", "archive_qa_script.html", "archive_qa_style.html",
 )
 
 

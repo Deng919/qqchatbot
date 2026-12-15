@@ -95,7 +95,7 @@ def test_feature_switches_auth_validation_routes_and_reopen(web_client):
     client.post('/login', data={'password': 'password123'})
     state = client.get('/api/features').json()
     patch = {'values': {'catchup': False, 'failures': False, 'review': False,
-                        'report_qa': False, 'report_revisions': False, 'history_inspection': False},
+                        'report_revisions': False, 'history_inspection': False},
              'expected_revision': state['revision']}
     result = client.put('/api/features', json=patch)
     assert result.status_code == 200
@@ -105,15 +105,13 @@ def test_feature_switches_auth_validation_routes_and_reopen(web_client):
         assert client.get('/api/'+page).status_code == 403
     assert client.get('/catchup', follow_redirects=False).headers['location'] == '/reports?view=points'
     assert client.get('/api/catchup').status_code == 403
-    for path in ('/api/reports/daily/1/ask',
-                 '/api/reports/daily/1/regenerate', '/api/history-inspection/run',
+    for path in ('/api/reports/daily/1/regenerate', '/api/history-inspection/run',
                  f'/candidates/{candidate_id}/confirm'):
         assert client.post(path, json={}).status_code == 403
     assert client.get('/api/reports/daily/1/versions').status_code == 403
     for alternative_id in ('+1', '1.0', '01'):
         assert client.get(f'/api/reports/daily/{alternative_id}/versions').status_code == 403
         assert client.post(f'/api/reports/daily/{alternative_id}/corrections', json={}).status_code == 403
-        assert client.post(f'/api/reports/daily/{alternative_id}/ask', json={}).status_code == 403
     assert client.put('/api/features', json=patch).status_code == 409
     for values in ({'unknown': False}, {'tasks': 'false'}, {}):
         assert client.put('/api/features', json={'values': values, 'expected_revision': 1}).status_code == 422
@@ -212,7 +210,6 @@ def test_report_detail_binds_content_to_immutable_revision(web_client, tmp_path)
     assert detail['current_version']==1
     assert detail['markdown']=='snapshot content'
     assert client.get(f'/api/reports/daily/{rid}/sources/test?version=0').status_code==409
-    assert client.post(f'/api/reports/daily/{rid}/ask',json={'question':'解释','expected_version':0}).status_code==409
 
 
 def test_history_inspection_requires_login_and_persists_settings(web_client):
@@ -558,79 +555,6 @@ def test_desktop_backup_returns_actionable_validation_error(web_client):
     response = client.post("/api/desktop-settings/backup", json={})
     assert response.status_code == 400
     assert "消息数据库" in response.json()["detail"]
-
-
-def test_ask_report_requires_login_and_validates_input(web_client, tmp_path):
-    client, _, _ = web_client
-    path = tmp_path / "daily.md"
-    path.write_text("测试报告", encoding="utf-8")
-    report_id = client.app.state.archive.record_report(
-        group_id=123, report_date="2026-09-02", markdown_path=path,
-        json_path=tmp_path / "daily.json", candidate_ids=[],
-    )
-    url = f"/api/reports/daily/{report_id}/ask"
-
-    assert client.post(url, json={"question": "为什么？", "history": []}).status_code == 401
-    client.post("/login", data={"password": "password123"})
-    assert client.post(url, json={"question": " ", "history": []}).status_code == 422
-    assert client.post(url, json={"question": "x" * 2001, "history": []}).status_code == 422
-    assert client.post(url, json={"question": "为什么？", "history": []}).status_code == 422
-    assert client.post("/api/reports/daily/999/ask", json={"question": "为什么？", "history": []}).status_code == 404
-
-
-def test_ask_report_returns_checked_sources_without_leaking_key(web_client, tmp_path, monkeypatch):
-    client, _, _ = web_client
-    path = tmp_path / "daily.md"
-    path.write_text("系统错误摘要", encoding="utf-8")
-    report_id = client.app.state.archive.record_report(
-        group_id=123, report_date="2026-09-02", markdown_path=path,
-        json_path=tmp_path / "daily.json", candidate_ids=[],
-    )
-    timestamp = datetime(2026, 9, 2, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
-    client.app.state.archive.ingest([NormalizedMessage(
-        msg_id="evidence-1", group_id=123, sender_qq=1001,
-        timestamp=timestamp, collected_at=timestamp, text="接口返回 503",
-    )])
-    client.app.state.config.ai.ui_api_key_file = str(tmp_path / "deepseek-key.txt")
-    client.app.state.config.ai.base_url = "https://api.deepseek.com"
-    client.post("/login", data={"password": "password123"})
-    save_ai_key(client,"synthetic-private-key")
-
-    class FakeAI:
-        def __init__(self, **kwargs):
-            assert kwargs["api_key"] == "synthetic-private-key"
-
-        def chat(self, prompts):
-            assert "接口返回 503" in str(prompts)
-            return {"answer": "只能确认发生 503，原因未说明。", "source_ids": ["evidence-1", "made-up"]}
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr("qq_digest.ai.factory.AIClient", FakeAI)
-    response = client.post(f"/api/reports/daily/{report_id}/ask", json={
-        "question": "原因是什么？", "history": [{"role": "user", "content": "先看报错"}],
-    })
-
-    assert response.status_code == 200
-    assert response.json()["context_message_count"] == 1
-    assert [item["msg_id"] for item in response.json()["sources"]] == ["evidence-1"]
-    assert "synthetic-private-key" not in response.text
-
-
-def test_report_qa_dialog_has_ephemeral_controls(web_client):
-    client, _, _ = web_client
-    client.post("/login", data={"password": "password123"})
-
-    page = client.get("/reports").text
-
-    assert 'id="report-qa-open"' in page
-    assert 'id="report-qa-dialog"' in page
-    assert 'role="dialog"' in page
-    assert 'id="report-qa-question"' in page
-    assert 'id="report-qa-sources"' in page
-    assert "聊天片段会发送到 Cockpit" in page
-    assert "qaHistory = []" in page
 
 
 def test_report_selection_ignores_stale_detail_responses(web_client):

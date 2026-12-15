@@ -10,7 +10,6 @@ from zoneinfo import ZoneInfo
 
 from ..first_use import setup_in_progress
 from ..scheduler import daily_retry_state, pending_catchup_date, run_at_for_report_date, summary_window
-from ..reminder_scheduler import reminder_loop
 from .history_inspection import history_inspection_loop
 from .operations import OperationBusy
 from .worker_threads import guarded_to_thread
@@ -239,11 +238,6 @@ def background_lifespan(
         )
         inspection_task = asyncio.create_task(history_inspection_loop(
             config, operations, enabled=lambda: feature_service.enabled('history_inspection') and not setup_in_progress(config)))
-        reminder_task = asyncio.create_task(reminder_loop(
-            archive.connection.execute('PRAGMA database_list').fetchone()['file'], operations,
-            enabled=lambda: feature_service.enabled('reminders'),
-            timezone_name=config.summary.timezone if config else 'Asia/Shanghai',
-            sink_getter=lambda: getattr(app.state, 'reminder_sink', None)))
         mycortex_task = asyncio.create_task(mycortex_automatic_loop(app, operations))
 
         yield
@@ -259,7 +253,6 @@ def background_lifespan(
                 scheduler_state["task"],
                 sync_scheduler_state["task"],
                 inspection_task,
-                reminder_task,
                 mycortex_task,
             )
             if task is not None

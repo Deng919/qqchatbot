@@ -19,7 +19,7 @@
 (function(){
   'use strict';
   var container=document.getElementById('desktop-pages'),notice=document.getElementById('desktop-loading');
-  var allowed=new Set(['/reports','/secondhand','/bookmarks','/search','/archive-qa','/groups','/collect','/settings','/overview','/setup','/failures','/reminders','/desktop-updates','/candidates']);
+  var allowed=new Set(['/reports','/secondhand','/bookmarks','/search','/groups','/collect','/settings','/overview','/setup','/failures','/desktop-updates','/candidates']);
   var order=Array.from(allowed),pages=[],byFrame=new Map(),active=null,requested=0,visits=[],at=0,restoring=false,pendingAuth=null;
   var reduced=matchMedia('(prefers-reduced-motion: reduce)');
   var instance=crypto.randomUUID();

@@ -371,14 +371,6 @@ def test_lifespan_stops_and_awaits_all_tasks(runtime, monkeypatch, bot):
         assert enabled()
         await idle('inspection')
 
-    sink = object()
-
-    async def reminders(path, operations, *, enabled, timezone_name, sink_getter):
-        assert path == str(runtime.config.archive_path)
-        assert timezone_name == 'Asia/Shanghai' and sink_getter() is sink
-        assert not enabled()  # Reminder feature is disabled by default.
-        await idle('reminders')
-
     async def notifications(config, operations, notifier):
         assert isinstance(notifier, QQBotNotifier)
         await idle('notifications')
@@ -397,11 +389,9 @@ def test_lifespan_stops_and_awaits_all_tasks(runtime, monkeypatch, bot):
     monkeypatch.setattr(background, 'daily_scheduler_loop', daily)
     monkeypatch.setattr(background, 'message_sync_loop', sync)
     monkeypatch.setattr(background, 'history_inspection_loop', inspection)
-    monkeypatch.setattr(background, 'reminder_loop', reminders)
     monkeypatch.setattr(background, 'notification_queue_loop', notifications)
     monkeypatch.setattr('qq_digest.notify.WebSocketListener', Listener)
-    app = SimpleNamespace(state=SimpleNamespace(features=runtime.features,
-        reminder_sink=sink))
+    app = SimpleNamespace(state=SimpleNamespace(features=runtime.features))
     lifespan = background.background_lifespan(
         config=runtime.config, archive=runtime.archive,
         candidates=CandidateService(runtime.archive), knowledge=KnowledgeWriter(runtime.config.knowledge_dir),
@@ -412,17 +402,17 @@ def test_lifespan_stops_and_awaits_all_tasks(runtime, monkeypatch, bot):
     async def scenario():
         async with lifespan(app):
             await asyncio.sleep(0)
-            assert len(tasks) == (6 if bot else 4)
+            assert len(tasks) == (5 if bot else 3)
             assert runtime.daily['task'] in tasks and runtime.sync['task'] in tasks
         assert all(task.done() for task in tasks)
 
     asyncio.run(scenario())
-    starts = ['start:daily', 'start:sync', 'start:inspection', 'start:reminders']
+    starts = ['start:daily', 'start:sync', 'start:inspection']
     assert events[:len(starts) + (2 if bot else 0)] == (
         ['start:bot', 'start:notifications'] + starts if bot else starts)
     if bot:
         assert events.index('listener-stop') < min(events.index('stop:' + name)
-            for name in ('daily', 'sync', 'inspection', 'reminders', 'bot', 'notifications'))
+            for name in ('daily', 'sync', 'inspection', 'bot', 'notifications'))
 
 
 def test_routes_observe_background_state_and_conflicting_work(runtime, monkeypatch):
@@ -452,7 +442,6 @@ def test_routes_observe_background_state_and_conflicting_work(runtime, monkeypat
     monkeypatch.setattr(background.asyncio, 'sleep', tick)
     monkeypatch.setattr(background, 'message_sync_loop', idle)
     monkeypatch.setattr(background, 'history_inspection_loop', idle)
-    monkeypatch.setattr(background, 'reminder_loop', idle)
     monkeypatch.setattr('qq_digest.application_runner.run_daily_task', worker)
     app = create_app(archive=runtime.archive, candidates=CandidateService(runtime.archive),
         knowledge=KnowledgeWriter(runtime.config.knowledge_dir), config=runtime.config,

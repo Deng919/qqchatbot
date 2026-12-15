@@ -9,10 +9,7 @@ FEATURES = {
     'catchup': ('跨群补看', '各群日报与已读记录', '扩展功能'),
     'failures': ('异常处理', '失败记录与重试', '扩展功能'),
     'review': ('资料审核', '确认候选后保存到整理的资料；关闭不影响已有资料', '扩展功能'),
-    'report_qa': ('摘要问答', '回答附原消息来源', '扩展功能'),
-    'archive_qa': ('归档问答', '按群和日期提问，发送前预览消息', '扩展功能'),
     'report_revisions': ('版本与纠错', '历史版本、纠错和重新生成', '扩展功能'),
-    'reminders': ('提醒规则', '关键词、资源及故障通知', '扩展功能'),
     'bookmarks': ('收藏原文', '保留原文与稍后阅读；关闭不影响整理的资料', '扩展功能'),
     'history_inspection': ('历史缺口巡检', '关闭同时暂停自动巡检', '扩展功能'),
     'auto_collection': ('自动采集', '定时更新消息；摘要生成另行读取消息', '自动任务'),
@@ -32,7 +29,7 @@ class FeatureService:
     def snapshot(self):
         row = self.archive.connection.execute('SELECT revision,payload FROM feature_settings WHERE singleton=1').fetchone()
         saved = json.loads(row['payload'])
-        values = {key: saved.get(key, key not in {'reminders', 'archive_qa'}) for key in FEATURES}
+        values = {key: saved.get(key, True) for key in FEATURES}
         return {'revision': row['revision'], 'values': values,
                 'catalog': [{'key': key, 'title': value[0], 'description': value[1], 'group': value[2]}
                             for key, value in FEATURES.items() if key != 'catchup']}

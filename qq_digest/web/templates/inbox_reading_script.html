@@ -184,8 +184,9 @@
   function inboxRenderGroups(groups){
     var host=inboxN('inbox-group-list');host.textContent='';inboxGroupButtons=[];
     [{group_id:'',name:'全部群聊'}].concat(groups).forEach(function(group){var value=String(group.group_id),button=summaryButton(group.name+(group.enabled===false?' · 已停用':''),function(){if(inboxN('report-group').value===value&&!summaryDetailActive&&!summaryPointReference)return;summarySelectGroups(value?[value]:[]);filterReports();},'inbox-group-button');
+      if(typeof briefReader!=='undefined')briefReader.decorateGroup(button,group);
       host.appendChild(button);inboxGroupButtons.push({value:value,button:button});
-    });inboxApplyView();
+    });if(typeof briefReader!=='undefined')briefReader.finishGroups(host);inboxApplyView();
   }
   var inboxViewport=window.matchMedia('(max-width: 900px)');
   if(inboxViewport.addEventListener)inboxViewport.addEventListener('change',inboxApplyView);

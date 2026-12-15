@@ -1,15 +1,11 @@
-"""Synthetic regressions for reviewed candidates and reminder sources."""
-import json
-from urllib.parse import parse_qs, urlsplit
+"""Synthetic regressions for reviewed candidates."""
 
 import pytest
 
 from qq_digest.archive import Archive
 from qq_digest.candidates import CandidateService
 from qq_digest.models import GroupConfig
-from qq_digest.reminders import ReminderService
 from tests.test_candidates import candidate_kwargs
-from tests.test_reminders import rule, NOW, message, candidate
 
 
 @pytest.fixture
@@ -104,59 +100,3 @@ def test_schema_migrates_legacy_candidate_and_group_columns(tmp_path):
         assert CandidateService(reopened).get(ident).content == 'pre-migration human edit'
     finally:
         reopened.close()
-
-
-def test_reminders_link_to_precise_source(candidates):
-    service = ReminderService(candidates.archive)
-    msg_id = 'a/?&中文'
-    message(service, msg_id)
-    cid = candidate(service)
-    expected = [('keyword', '/search', {'group_id': ['123'], 'msg_id': [msg_id]}),
-                ('resource', '/candidates', {'candidate_id': [str(cid)]})]
-    for kind, path, query in expected:
-        items = service.preview(rule(kind), now=NOW)['items']
-        source = next(item for item in items if parse_qs(urlsplit(item['source_url']).query) == query)
-        assert urlsplit(source['source_url']).path == path
-
-
-def test_historical_resource_reminder_urls_resolve_stored_target(candidates):
-    service = ReminderService(candidates.archive)
-    service.save_rule(rule("resource"), now=NOW)
-    ident = candidate(service)
-    service.scan(now=NOW)
-    base = '/candidates'
-    key = 'candidate_id'
-    candidates.archive.connection.execute('UPDATE reminder_events SET source_url=?', (base,))
-    candidates.archive.connection.commit()
-    event = service.list_events()['items'][0]
-    assert event['source_url'] == f'{base}?{key}={ident}'
-    assert event['source_available']
-
-
-def test_legacy_message_reminder_cannot_guess_recycled_rowid_identity(candidates):
-    service = ReminderService(candidates.archive)
-    service.save_rule(rule(), now=NOW)
-    message(service, 'original')
-    service.scan(now=NOW)
-    c = candidates.archive.connection
-    rowid = c.execute("SELECT rowid FROM messages WHERE msg_id='original'").fetchone()[0]
-    c.execute("UPDATE reminder_events SET source_ref=?,source_url='/search?group_id=123'", (str(rowid),))
-    c.commit()
-    event = service.list_events()['items'][0]
-    assert event['source_url'] == ''
-    assert not event['source_available']
-    assert '身份' in event['source_unavailable_reason']
-
-
-def test_new_keyword_reminder_persists_exact_message_identity(candidates):
-    service = ReminderService(candidates.archive)
-    service.save_rule(rule(), now=NOW)
-    message(service, 'original')
-    service.scan(now=NOW)
-    assert json.loads(candidates.archive.connection.execute('SELECT source_ref FROM reminder_events').fetchone()[0]) == [123, 'original']
-    assert service.list_events()['items'][0]['source_available']
-    candidates.archive.connection.execute("DELETE FROM messages WHERE msg_id='original'")
-    candidates.archive.connection.commit()
-    event = service.list_events()['items'][0]
-    assert event['source_url'] == ''
-    assert not event['source_available']

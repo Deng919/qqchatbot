@@ -49,13 +49,7 @@ def test_optional_tools_are_visible_in_header_and_follow_feature_switches(web_cl
     assert 'href="/candidates"' not in tools.group(1) and 'href="/failures"' not in tools.group(1)
     assert 'href="/topics"' not in tools.group(1) and 'href="/reminders"' not in tools.group(1)
     state = client.get('/api/features').json()
-    client.put('/api/features',json={'values':{'reminders':True},'expected_revision':state['revision']})
-    page = client.get('/reminders').text
-    tools = re.search(r'<nav[^>]+id="workspace-tools-area"[^>]*>(.*?)</nav>', page, re.S).group(1)
-    assert re.search(r'href="/reminders"[^>]*aria-current="page"', tools)
-    assert 'href="/reminders"' in tools
-    state = client.get('/api/features').json()
-    client.put('/api/features',json={'values':{'review':False,'failures':False,'reminders':False},'expected_revision':state['revision']})
+    client.put('/api/features',json={'values':{'review':False,'failures':False},'expected_revision':state['revision']})
     page = client.get('/').text
     assert 'href="/tasks"' not in page and 'href="/candidates"' not in page
     assert 'href="/failures"' not in page

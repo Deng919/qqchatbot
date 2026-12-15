@@ -32,7 +32,7 @@ if(!url)throw new Error('Usage: node tests/desktop_detail_motion.cjs <isolated-t
  }
  if(!only||only==='deck'){
   await reports.evaluate(()=>{
-   summaryCancelDetail();summaryView='points';summaryApplyView();summaryExpanded={};const original=api;
+   summaryCancelDetail();summaryView='points';summaryExpanded={cards:true};summaryApplyView();const original=api;
    api=function(method,url,payload){if(method==='GET'&&url.startsWith('/api/summary-reading?')){const id=new URLSearchParams(url.split('?')[1]).get('group_id');return Promise.resolve({page:1,total:6,page_size:30,items:Array.from({length:6},(_,i)=>({key:'motion-'+id+'-'+i,group_id:Number(id),group_name:'动画测试群',text:'讨论标题：用于检验卡片向下展开的正文。',section:'讨论',report_kind:'daily',report_id:1,report_date:'2026-10-30',date_label:'2026-10-30',read:true,status:'legacy',source_ids:[]}))});}return original(method,url,payload);};
    window.motionDashboardData={total:6,point_total:36,unread:0,items:Array.from({length:6},(_,i)=>({group_id:700+i,group_name:'动画测试群 '+(i+1),total:6,unread:0,report_count:1,preview:['卡片应保持原来的列和顶部位置。']}))};inboxRenderDashboard(motionDashboardData);
   });
@@ -56,7 +56,7 @@ if(!url)throw new Error('Usage: node tests/desktop_detail_motion.cjs <isolated-t
   await page.waitForTimeout(800);await reports.locator('.summary-dashboard-overview').click();await page.waitForTimeout(480);assert.equal(await reports.locator('.summary-deck-drawer').count(),0,'blank dashboard area returns the notes');
   await reports.locator('.summary-group-cover').nth(2).click();await page.waitForTimeout(100);await page.keyboard.press('Escape');await page.waitForTimeout(480);assert.equal(await reports.locator('.summary-deck-drawer').count(),0,'Escape returns the notes');assert.equal(await reports.locator('.summary-group-cover').nth(2).evaluate(n=>n===document.activeElement),true);
   await reports.locator('.summary-group-cover').nth(2).click();await reports.evaluate(()=>inboxFilterPage('动画测试群 1'));assert.equal(await reports.locator('.summary-deck-drawer').count(),0,'filtering away the source cannot leave an orphan drawer');await reports.evaluate(()=>inboxFilterPage(''));
-  await reports.evaluate(()=>{summaryExpanded={'group:700':true,'group:701':true};inboxRenderDashboard(motionDashboardData);});
+  await reports.evaluate(()=>{summaryExpanded={cards:true,'group:700':true,'group:701':true};inboxRenderDashboard(motionDashboardData);});
   assert.equal(await reports.locator('.summary-group-stack[open]').getAttribute('data-group-id'),'701');
   await reports.locator('.summary-group-cover').nth(1).click();await reports.evaluate(()=>inboxRenderDashboard(motionDashboardData));
   assert.equal(await reports.locator('.summary-deck-drawer').count(),0,'closing a restored group clears legacy expansion flags');

@@ -1,10 +1,17 @@
 # chatbot / QQ Digest 项目记忆
 
-最后更新：2026-12-13。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
+最后更新：2026-12-15。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
+
+## 收集整理与简报阅读（2026-12-15）
+
+- 用户定位为独立的群聊消息收集整理平台。已移除归档问答、报告问答、提醒规则、Windows 提醒及其页面、API、开关和后台任务。旧功能标记不再进入功能目录，不能通过 API 重新启用。保留旧数据库表与清理群资料时的关联处理，不清空历史记录。自动采集、定时摘要、原话和上下文、来源异常提示、QQ Bot 已配置的报告投递均保留。AI 生成仍用 Cockpit，本次未改变模型和报告格式。
+- 首页与 `/reports` 使用 `workspace_skin.html`、`brief_landscape.html`、`brief_reader.html` 和 `brief_style.html`。左侧筛群，顶部查找与日期筛选，正文按事件阅读，可切换只看标题，宽屏正文显示可跳转的目录。群聊卡片、按群阅读和报告管理在右上角阅读方式菜单。生成面板保留时段选择和单次补读前情。资料库沿用 `/bookmarks`，收纳已收藏、整理的资料和按开关显示的待确认。简报可收藏，也能在原消息上下文中单独整理资料并保留来源。
+- 当前桌面入口 `D:/Desktop/QQ Digest.lnk` 已切到 `D:/Apps/QQDigestDesktop-2026-12-15-Collection-Release/QQDigestDesktop.exe`，后端标识 `2026-12-15-collection`。核对发行摘要、模板、可执行文件、原配置引用、图标和 `D:/Cache/QQDigestDesktop/updates/registry.json`，保留 Context 版回退。同一二进制在隔离合成归档启动，登录、双群速览、引用、链接、来源健康、资料库与旧接口不可用均通过。预览和测试缓存位于 `D:/Cache/QQDigest-Collection-20261215`。
+- 本轮 pytest 分组验证。阅读与生成相关 258 项通过。跨模块首轮 321 通过、1 失败、1 跳过。修正收藏空页提示断言后，资料库、查找与简报浏览器 41 项通过。功能移除、调度、存储交接与导航等 137 项通过。通过本机 Python Playwright 自带的 Node 驱动补跑桌面导航，修正旧群卡片模拟数据与过期页面入口后 3 项通过，覆盖 9 个独立 Chromium 脚本。各轮有重叠。另做全套 pytest 收集检查和 340 至 1366 像素、深浅色合成预览。未跑全套用例，未用正式配置启动采集或重写历史报告。真实聊天中的语义准确率仍未量化。
 
 ## 回读原文与前情（2026-12-13）
 
-- 当前桌面入口 `D:\Desktop\QQ Digest.lnk` 指向 `D:\Apps\QQDigestDesktop-2026-12-13-Context-Release\QQDigestDesktop.exe`，后端标识 `2026-12-13-context`。已核验发行包清单、原配置与图标、快捷方式和 `D:\Cache\QQDigestDesktop\updates\registry.json`，保留 EventBrief 版回退。相同二进制与模板在隔离合成归档启动，登录、简报、引用、链接和来源健康检查通过，未启动正式采集或日报。缓存及合成样例截图在 `D:\Cache\QQDigest-Context-20261213`。
+- 当时桌面入口 `D:\Desktop\QQ Digest.lnk` 指向 `D:\Apps\QQDigestDesktop-2026-12-13-Context-Release\QQDigestDesktop.exe`，后端标识 `2026-12-13-context`。已核验发行包清单、原配置与图标、快捷方式和 `D:\Cache\QQDigestDesktop\updates\registry.json`，保留 EventBrief 版回退。相同二进制与模板在隔离合成归档启动，登录、简报、引用、链接和来源健康检查通过，未启动正式采集或日报。缓存及合成样例截图在 `D:\Cache\QQDigest-Context-20261213`。
 - 当前格式版本 12，载荷 `brief_version=2`。在 `summary.py`、`prompt_builder.py` 和 `event_brief.py` 保留被否定的假设、复测条件与关键例外。整编能在预算内重读全部当期原文。超出预算时先保留原始依据，再按中英文片段、别称、纠错和复测线索查找远处的往来及近邻。超过六行、有背景输入或初稿提出检索词时再做一轮模型复核。只接受实际给出的序号，不限制距初稿引用的行数。复核失败回退为分项。速览同日优先展示有影响的结果，保留全部视图。
 - 手动生成 `POST /api/summaries` 的 `include_background` 是默认关闭的严格布尔选项，只对该次请求和原请求重试生效。`manual_summary.py` 读取同群起始日之前三个自然日的归档，纳入输入指纹。只将匹配的文字候选提供给 Cockpit，长于 1500 字的早期消息跳过。历史序号与当期来源独立，`report_sources.py` 按群、日期再校验，简报中可展开前情。不改历史报告，不自动扩展定时日报或报告详情重生成的消息范围。
 - 本轮相关 pytest 249 项通过。整理代码后重跑 78 项，前情昵称和界面修正后再跑 36 项，均通过，各轮有重叠。独立 Chromium 验证前情展示、补读开关及请求范围、阅读和窄屏交互。三轮 Cockpit 合成对话试验含 200 条插话、跨日别称、复测推翻初判、并行安排，包含 6000 字符预算下的分段和手动生成到阅读页流程。没有用私人聊天进行模型评测。真实群聊准确率、隐晦指代和跨多日持续记忆仍未解决或量化，复核会增加调用量。

@@ -36,6 +36,6 @@ const item=id=>({bookmark_id:id,kind:'message',status:'pending',revision:0,snaps
   assert.doesNotMatch(get('bookmarks-count').textContent,/未读 1|已读 2/,'global status counts must not be presented as part of a filtered total');
   const clear=get('bookmarks-list').children[0].children[0].children.find(n=>n.textContent==='清除筛选');assert.ok(clear,'filtered empty results offer recovery');clear.onclick();
   const cleared=requests.shift();assert.equal(cleared.url,'/api/bookmarks?page=1&status=all');assert.equal(get('bookmarks-q').value,'');assert.equal(get('bookmarks-kind').value,'');
-  cleared.resolve(empty);await tick();assert.equal(get('bookmarks-list').children[0].textContent,'暂无收藏');assert.equal(get('bookmarks-list').children.length,1,'genuinely empty collection has no redundant filter reset');
+  cleared.resolve(empty);await tick();assert.match(get('bookmarks-list').children[0].textContent,/还没有收藏.*点书签/);assert.equal(get('bookmarks-list').children.length,1,'genuinely empty collection has no redundant filter reset');
   console.log('Bookmark current-filter refresh, stale reads, cancelled detail, plain text, duplicate submit and retry verified');
 })().catch(e=>{console.error(e);process.exitCode=1;});

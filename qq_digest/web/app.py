@@ -22,7 +22,7 @@ from typing import Literal
 
 from ..archive import Archive, IngestResult
 from ..sender_identity import sender_fields
-from ..ai.client import AIError, AILimitExceeded
+from ..ai.client import AIError
 from ..candidates import CandidateService
 from ..failure_center import FailureCenterService
 from ..report_completeness import ReportCompletenessService
@@ -34,9 +34,6 @@ from ..scheduler import (
     daily_retry_state, run_at_for_report_date, summary_window,
 )
 from ..message_context import message_context
-from ..report_qa import (
-    NoReportEvidence, ReportNotFound, answer_report_question, load_report_evidence,
-)
 from ..report_sources import load_verified_report_sources, quote_report_markdown
 from ..report_previews import load_report_preview
 from ..report_revisions import ReportRevisionService, RevisionConflict
@@ -50,10 +47,8 @@ from .summary_reading_routes import add_summary_reading_routes
 from .message_routes import add_message_routes
 from .report_related_routes import add_report_related_routes
 from .search_routes import add_search_routes
-from .archive_qa_routes import add_archive_qa_routes
 from .summary_generation_routes import add_summary_generation_routes
 from .knowledge_routes import add_knowledge_routes
-from .reminder_routes import add_reminder_routes
 from .bookmark_routes import add_bookmark_routes
 from .background_tasks import background_lifespan
 from .mycortex_routes import add_mycortex_routes, configured as mycortex_configured
@@ -116,24 +111,6 @@ class GroupPatchPayload(BaseModel):
         if len(value)>20 or any(not x.strip() or len(x.strip())>50 for x in value):
             raise ValueError('keywords 必须是最多 20 个非空字符串')
         return list(dict.fromkeys(x.strip() for x in value))
-
-
-class QATurn(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=4000)
-
-
-class AskReportPayload(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
-    history: list[QATurn] = Field(default_factory=list, max_length=6)
-    expected_version: int | None = Field(default=None, ge=0, strict=True)
-
-    @field_validator("question")
-    @classmethod
-    def nonblank_question(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("问题不能为空")
-        return value.strip()
 
 
 class FolderSelectionPayload(BaseModel):
@@ -444,7 +421,7 @@ def create_app(
     from .ai_connection_routes import add_ai_connection_routes
     add_ai_connection_routes(app, require_login=require_login,
         test_connection=lambda cfg: _test_ai_connection(cfg))
-    feature_service = add_feature_routes(app, archive=archive, cookie=cookie, require_login=require_login, operations=operations)
+    feature_service = add_feature_routes(app, archive=archive, cookie=cookie, require_login=require_login)
     from .secondhand_routes import add_secondhand_routes
     add_secondhand_routes(app,archive=archive,config=config,templates=templates,require_login=require_login,operations=operations)
     add_summary_reading_routes(app, archive=archive, config=config, require_login=require_login)
@@ -462,10 +439,6 @@ def create_app(
     add_storage_routes(app, require_login=require_login, desktop_bridge=_desktop_bridge,
                        desktop_mutation=_desktop_mutation)
     add_search_routes(app, archive=archive, config=config, require_login=require_login)
-    add_archive_qa_routes(app, archive=archive, config=config, templates=templates,
-        require_login=require_login, operations=operations)
-    add_reminder_routes(app, archive=archive, config=config, templates=templates,
-                        require_login=require_login, operations=operations)
     add_bookmark_routes(app, archive=archive, config=config, templates=templates,
                         require_login=require_login, operations=operations)
     add_mycortex_routes(app, require_login=require_login, operations=operations)
@@ -1512,61 +1485,6 @@ def create_app(
             raise HTTPException(status_code=404, detail="报告未引用这条消息")
         return await api_search_message_context(request, row["group_id"], msg_id,
                                                 direction=direction, cursor=cursor)
-
-    @app.post("/api/reports/{report_kind}/{report_id}/ask")
-    async def api_ask_report(
-        request: Request, report_kind: str, report_id: int, payload: AskReportPayload
-    ):
-        require_login(request)
-        if payload.expected_version is not None:
-            try:
-                ReportRevisionService(_archive(request)).check_version(report_kind, report_id, payload.expected_version)
-            except RevisionConflict as exc:
-                raise HTTPException(409, detail=str(exc)) from exc
-            except LookupError as exc:
-                raise HTTPException(404, detail=str(exc)) from exc
-        cfg = _config(request)
-        if cfg is None:
-            raise HTTPException(status_code=503, detail="AI 配置不可用")
-        try:
-            evidence = load_report_evidence(
-                _archive(request), report_kind, report_id, ZoneInfo(cfg.summary.timezone)
-            )
-        except ReportNotFound as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except NoReportEvidence as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-        def ask_in_worker():
-            with app.state.operations.claim("archive_qa"):
-                from dataclasses import replace
-                from ..attachments import AttachmentService
-                prepared_evidence=replace(evidence,messages=AttachmentService(_archive(request),cfg).prepare(evidence.messages))
-                from ..ai.factory import build_ai_client
-                client = build_ai_client(cfg, purpose='report_qa')
-                try:
-                    return answer_report_question(
-                        prepared_evidence,
-                        payload.question,
-                        [turn.model_dump() for turn in payload.history],
-                        client,
-                        max_chars=min(cfg.ai.max_context_chars, 30000),
-                    )
-                finally:
-                    client.close()
-        try:
-            return await guarded_to_thread(ask_in_worker)
-        except OperationBusy as exc:
-            raise HTTPException(409, detail=str(exc)) from exc
-        except NoReportEvidence as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except AILimitExceeded as exc:
-            raise HTTPException(429, detail=str(exc)) from exc
-        except (AIError, ConfigError, OSError, ValueError) as exc:
-            raise HTTPException(
-                status_code=503,
-                detail="Cockpit 问答暂不可用，请检查 API Key、接口和网络",
-            ) from exc
 
     @app.get("/api/candidates")
     async def api_candidates(

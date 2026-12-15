@@ -7,7 +7,6 @@ import pytest
 from qq_digest.archive import Archive
 from qq_digest.failure_center import FailureCenterService
 from qq_digest.models import GroupConfig
-from qq_digest.reminders import ReminderService
 from tests.test_web import web_client
 
 
@@ -94,16 +93,13 @@ def test_batch_rollback_on_database_error(tmp_path):
     assert service.list_items()['counts']['ignored'] == 0
 
 
-def test_notification_ignore_reminder_filter_and_pending_guard(tmp_path):
+def test_notification_ignore_restore_and_pending_guard(tmp_path):
     ar = Archive.open(tmp_path / 'a.sqlite')
     send = ar.enqueue_notification(report_id=None, channel='qq_bot_private', recipient='synthetic', payload={})
     ar.mark_notification_retry(send, error='发送失败', next_attempt_at=datetime.now(timezone.utc), max_attempts=1)
     service = FailureCenterService(ar); old = select(service.list_items()['items'][0])
-    assert len(ReminderService(ar)._failures()) == 1
     assert service.ignore_items([old])['changed'] == 1
-    assert ReminderService(ar)._failures() == []
     assert service.restore_items([old])['changed'] == 1
-    assert len(ReminderService(ar)._failures()) == 1
     ar.retry_failed_notification(send)
     assert service.list_items()['items'][0]['status'] == 'pending'
     assert service.ignore_items([old])['changed'] == 0
