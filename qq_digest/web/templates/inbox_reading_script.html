@@ -148,7 +148,9 @@
     if(!data.items.length)summaryEmpty(grid,inboxN('summary-read-filter').value!=='all');
     data.items.forEach(function(group){
       var card=summaryNode('details','summary-group-stack'),heading=summaryNode('summary','summary-group-cover'),meta=summaryNode('div','summary-group-meta');card.dataset.groupId=String(group.group_id);card.dataset.layoutKey='group:'+group.group_id;card._layoutContent=JSON.stringify(group);
-      meta.appendChild(summaryNode('span','summary-group-icon','群'));meta.appendChild(summaryNode('span','',group.unread?'有 '+group.unread+' 条未读':'全部已读'));heading.appendChild(meta);
+      var icon=summaryNode('span','summary-group-icon','群');
+      loadGroupAvatar(icon,group.group_id);
+      meta.appendChild(icon);meta.appendChild(summaryNode('span','',group.unread?'有 '+group.unread+' 条未读':'全部已读'));heading.appendChild(meta);
       heading.appendChild(summaryNode('h2','summary-group-title',group.group_name));heading.appendChild(summaryNode('p','summary-group-preview',summaryCleanText((group.preview||[])[0]||'展开查看这个群的摘要要点')));
       var footer=summaryNode('div','summary-group-footer');footer.appendChild(summaryNode('span','',group.report_count+' 份摘要 · '+group.total+' 条要点'));var hint=summaryNode('span','summary-group-toggle');hint.setAttribute('aria-hidden','true');footer.appendChild(hint);heading.appendChild(footer);card.appendChild(heading);
       var body=summaryNode('div','summary-group-content');card.appendChild(body);grid.appendChild(card);var entry={card:card,heading:heading,body:body,name:group.group_name,scrollTop:positions.get(String(group.group_id))||0,rememberPosition:rememberPosition,restorePosition:restorePosition,setOpen:function(open){card.open=open;summaryExpanded['group:'+group.group_id]=open;}};inboxDashboardCards.push(entry);

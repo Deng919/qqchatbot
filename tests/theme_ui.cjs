@@ -21,6 +21,7 @@ const markup='<!doctype html><html><head><meta charset="utf-8">'+styles+read('ap
   await page.waitForFunction(()=>{const rgb=getComputedStyle(document.querySelector('.summary-date-shortcuts .active')).color.match(/\d+/g).slice(0,3);return rgb.every(v=>v===rgb[0]);});
   const colors=await page.evaluate(()=>({bg:getComputedStyle(document.body).backgroundColor,text:getComputedStyle(document.body).color}));
   assert.notEqual(colors.bg,'rgb(255, 255, 255)');assert.notEqual(colors.bg,colors.text);
+  await page.waitForFunction(()=>!document.documentElement.hasAttribute('data-theme-changing'));
   const accentColors=await page.evaluate(()=>{
    const colors=[];
    for(const [selector,pseudo,properties] of [
@@ -45,8 +46,14 @@ const markup='<!doctype html><html><head><meta charset="utf-8">'+styles+read('ap
   assert.equal(await page.locator('.usage-alert').evaluate(n=>getComputedStyle(n).color),'rgb(213, 180, 127)');
   assert.equal(await page.locator('.status-line').evaluate(n=>getComputedStyle(n).borderColor),'rgb(59, 59, 59)');
   assert.equal(await page.locator('.msg-item').evaluate(n=>getComputedStyle(n).borderBottomColor),'rgb(59, 59, 59)');
-  assert.equal(await page.locator('.toggle .slider').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(48, 48, 48)');
+  const slider=page.locator('.toggle .slider');
+  const off=await slider.evaluate(n=>getComputedStyle(n).backgroundColor);
+  assert.equal(off,'rgb(69, 75, 92)');
+  assert.equal(await slider.evaluate(n=>getComputedStyle(n,'::after').borderRightWidth),'0px');
   await page.locator('.toggle input').focus();await page.keyboard.press('Space');assert.equal(await page.locator('.toggle .slider').evaluate(n=>getComputedStyle(n).outlineColor),'rgb(188, 188, 188)');
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.toggle .slider')).backgroundColor==='rgb(128, 97, 245)');
+  assert.equal(await slider.evaluate(n=>getComputedStyle(n,'::after').borderRightWidth),'2px');
+  assert.ok(contrast('rgb(255, 255, 255)',await slider.evaluate(n=>getComputedStyle(n).backgroundColor))>=3);
   await page.locator('button.btn-primary').hover();await page.waitForFunction(()=>getComputedStyle(document.querySelector('button.btn-primary')).backgroundColor==='rgb(71, 71, 71)');
   const primary=await page.locator('button.btn-primary').evaluate(n=>({fg:getComputedStyle(n).color,bg:getComputedStyle(n).backgroundColor}));assert.ok(contrast(primary.fg,primary.bg)>=4.5,'Primary hover label stays readable');
   await page.locator('.inbox-row').first().hover();const metadata=await page.locator('.inbox-row-meta').first().evaluate(n=>({fg:getComputedStyle(n).color,bg:getComputedStyle(n.parentElement).backgroundColor}));assert.ok(contrast(metadata.fg,metadata.bg)>=4.5,'Hovered row metadata stays readable');

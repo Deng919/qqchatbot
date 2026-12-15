@@ -9,6 +9,23 @@
   <section class="card setting-card" data-settings-panel="appearance" aria-labelledby="appearance-title">
     <div class="setting-heading"><div><h2 id="appearance-title">外观</h2><p>选择后自动保存</p></div></div>
     {% include "appearance_control.html" %}
+    <div class="setting-heading" style="margin:26px 0 0;gap:16px;flex-wrap:wrap">
+      <div><h3>QQ 群头像</h3><p>更新时会将已添加的 QQ 群号发给腾讯获取头像。日常浏览只读取本地缓存。</p></div>
+      <button type="button" class="btn" id="refresh-group-avatars">更新群头像</button>
+    </div>
+    <p role="status" class="setting-help" id="group-avatar-result"></p>
+    <script>
+      document.getElementById('refresh-group-avatars').onclick=async function(){
+        const status=document.getElementById('group-avatar-result');
+        this.disabled=true;
+        status.textContent='正在更新群头像…';
+        try {
+          const data=await api('POST','/api/groups/avatars/refresh',{send_group_ids_to_qq:true});
+          status.textContent=data.total?'已更新 '+data.updated+' / '+data.total+' 个群头像。'+(data.updated<data.total?'未更新的群保留原图，可稍后重试。':''):'还没有添加 QQ 群。';
+        } catch(error) { status.textContent='更新失败，请稍后重试。'; }
+        finally { this.disabled=false; }
+      };
+    </script>
   </section>
   <section class="card setting-card" data-settings-panel="automatic" aria-labelledby="automatic-title">
     <div class="setting-heading"><div><h2 id="automatic-title">自动运行</h2></div></div>

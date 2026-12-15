@@ -1,3 +1,4 @@
+global.loadGroupAvatar=(host,groupId)=>{host.dataset.avatarGroup=String(groupId);};
 global.WorkspaceLayout={capture:()=>null,finish(){}};
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const nodes=new Map(),requests=[];
@@ -15,6 +16,7 @@ const group={group_id:11,group_name:'研发群',total:2,unread:2,report_count:1,
 async function scenario(filter){
  inboxClearSelection();summaryExpanded={};n('summary-read-filter').value=filter;
  inboxRenderDashboard({total:1,point_total:2,unread:2,items:[{...group}]});
+ assert.equal(find(n('summary-points'),node=>node.className==='summary-group-icon').dataset.avatarGroup,'11');
  const card=find(n('summary-points'),x=>x.tagName==='details'||x.className==='summary-group-stack');card.open=true;card.events.toggle();
  requests.shift().resolve({items:[{...a},{...b}],total:2,page:1,page_size:30});await settle();
  inboxSelectPoint('a',true);const save=requests.shift();

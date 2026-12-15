@@ -14,6 +14,7 @@ var briefReader = (function () {
     const node = summaryNode('span', 'group-mark', id ? Array.from(label)[0] || '群' : '');
     node.setAttribute('aria-hidden', 'true');
     node.dataset.color = id ? Math.abs(Number(id)) % 6 : 'all';
+    loadGroupAvatar(node, id);
     return node;
   }
   function decorateGroup(button, group) {

@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from ..distribution import is_public_distribution
 from ..first_use import setup_in_progress
@@ -22,6 +22,7 @@ from typing import Literal
 
 from ..archive import Archive, IngestResult
 from ..sender_identity import sender_fields
+from ..group_avatars import cached_avatar, qq_groups, refresh_avatars
 from ..ai.client import AIError
 from ..candidates import CandidateService
 from ..failure_center import FailureCenterService
@@ -839,6 +840,26 @@ def create_app(
     # ------------------------------------------------------------------
     # API: Groups
     # ------------------------------------------------------------------
+    @app.get("/api/groups/{group_id}/avatar")
+    async def group_avatar(request: Request, group_id: int):
+        require_login(request)
+        if group_id not in qq_groups(_archive(request).connection):
+            raise HTTPException(404, "找不到该 QQ 群")
+        data = cached_avatar(_config(request), group_id)
+        if not data:
+            return Response(status_code=204)
+        return Response(data, media_type="image/png", headers={
+            "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff",
+        })
+
+    @app.post("/api/groups/avatars/refresh")
+    async def update_group_avatars(request: Request, consent: dict):
+        require_login(request)
+        if consent.get("send_group_ids_to_qq") is not True:
+            raise HTTPException(422, "请确认向腾讯请求群头像")
+        ids = qq_groups(_archive(request).connection)
+        return await asyncio.to_thread(refresh_avatars, _config(request), ids)
+
     @app.get("/api/groups")
     async def api_groups(request: Request, scope: Literal['all', 'summary'] = 'all'):
         require_login(request)

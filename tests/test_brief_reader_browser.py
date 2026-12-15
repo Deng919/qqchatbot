@@ -14,9 +14,15 @@ from tests.test_event_brief import seed_report
 from tests.test_summary_reading import add_report, reading_client
 
 
-def test_brief_reader_workflow(reading_client, tmp_path):
+def test_brief_reader_workflow(reading_client, tmp_path, monkeypatch):
     playwright = pytest.importorskip("playwright.sync_api")
     client, archive, config = reading_client
+    from qq_digest import group_avatars
+    from PIL import Image
+    monkeypatch.setattr(group_avatars.runtime_paths,'cache_root',lambda: tmp_path / 'cache')
+    icon = group_avatars._path(config, 11)
+    icon.parent.mkdir(parents=True)
+    Image.new('RGB',(100,100),'#298597').save(icon)
     seed_report(archive, tmp_path, config)
     prior = datetime(2026, 12, 1, 18, tzinfo=ZoneInfo(config.summary.timezone))
     archive.ingest([NormalizedMessage(group_id=11, msg_id="prior", timestamp=prior,
@@ -51,6 +57,9 @@ def test_brief_reader_workflow(reading_client, tmp_path):
                     stories = page.locator(".brief-story")
                     expect = playwright.expect
                     expect(stories).to_have_count(2)
+                    expect(page.locator('.inbox-group-button .qq-group-avatar')).to_have_count(1)
+                    expect(page.locator('.brief-story .qq-group-avatar')).to_have_count(1)
+                    expect(page.locator('.inbox-group-button .group-mark').filter(has_text='产')).to_have_count(1)
                     expect(page.locator("#summary-reading-count")).to_contain_text("共 4 条")
                     expect(page.locator("#brief-legacy")).to_be_visible()
                     find_group = page.get_by_role("searchbox", name="筛选群聊")
@@ -166,6 +175,26 @@ def test_brief_reader_workflow(reading_client, tmp_path):
                     page.locator("#knowledge-q").press("Enter")
                     page.get_by_text("清空筛选", exact=True).click()
                     expect(page.locator("#knowledge-list")).to_contain_text("创意展最新安排")
+                    page.set_viewport_size({"width": 1280, "height": 900})
+                    page.goto(base + "/groups")
+                    expect(page.locator("#group-list .qq-group-avatar")).to_have_count(1)
+                    toggle = page.locator("#group-list .toggle input").first
+                    slider = page.locator("#group-list .slider").first
+                    expect(toggle).to_be_checked()
+                    toggle.focus()
+                    for checked in (False, True):
+                        with page.expect_response(lambda r: r.request.method == "PATCH" and "/api/groups/" in r.url) as saved:
+                            page.keyboard.press("Space")
+                        assert saved.value.ok
+                        assert toggle.is_checked() == checked
+                        assert slider.evaluate("n=>getComputedStyle(n,'::after').borderRightWidth") == ("2px" if checked else "0px")
+                    page.goto(base + "/settings?section=appearance")
+                    def mock_refresh(route):
+                        assert route.request.post_data_json == {"send_group_ids_to_qq": True}
+                        route.fulfill(json={"total":2,"updated":1})
+                    page.route("**/api/groups/avatars/refresh", mock_refresh)
+                    page.get_by_role("button",name="更新群头像").click()
+                    expect(page.locator("#group-avatar-result")).to_contain_text("已更新 1 / 2")
                     assert not errors
                 finally:
                     browser.close()

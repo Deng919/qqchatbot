@@ -121,13 +121,22 @@
     .field { min-width: 0; }
     .field label { display: block; margin-bottom: 4px; color: var(--text-dim); font-size: 11px; font-weight: 600; }
 
-    .toggle { position: relative; display: inline-block; width: 38px; height: 22px; vertical-align: middle; }
-    .toggle input { opacity: 0; width: 0; height: 0; }
-    .toggle .slider { position: absolute; cursor: pointer; inset: 0; background: #c8cec9; border-radius: 11px; transition: background 160ms ease; }
-    .toggle .slider::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgb(0 0 0 / .22); transition: transform 160ms ease; }
-    .toggle input:checked + .slider { background: var(--primary); }
-    .toggle input:checked + .slider::before { transform: translateX(16px); }
-    .toggle input:focus-visible + .slider { outline: 3px solid rgb(23 111 101 / .22); outline-offset: 2px; }
+    .toggle { position:relative; display:inline-block; flex:none; width:42px; height:24px; vertical-align:middle; }
+    .toggle input { position:absolute; z-index:1; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+    .toggle input:disabled { cursor:not-allowed; }
+    .toggle .slider { position:absolute; cursor:pointer; inset:0; border-radius:20px; background:#687184; color:white; transition:background-color 160ms ease; }
+    .toggle .slider::before { content:""; position:absolute; width:18px; height:18px; top:3px; left:3px; background:white; border-radius:50%; box-shadow:0 1px 3px #16133340; transition:transform 160ms ease; }
+    .toggle .slider::after { content:""; position:absolute; top:11px; right:7px; width:8px; border-bottom:2px solid currentColor; }
+    .toggle input:checked + .slider { background:#6046dc; }
+    .toggle input:checked + .slider::before { transform:translateX(18px); }
+    .toggle input:checked + .slider::after { box-sizing:border-box; top:6px; left:8px; width:6px; height:10px; border-right:2px solid currentColor; transform:rotate(45deg); }
+    .toggle input:focus-visible + .slider { outline:2px solid var(--primary); outline-offset:3px; }
+    .toggle input:disabled + .slider { opacity:.45; cursor:not-allowed; }
+    @media (forced-colors:active) {
+      .toggle .slider { forced-color-adjust:none; color:Canvas; background:CanvasText; }
+      .toggle input:checked + .slider { background:Highlight; color:HighlightText; }
+      .toggle .slider::before { background:currentColor; }
+    }
 
     .group-config-table { min-width: 1460px; }
     .group-config-table a.btn { display: inline-flex; align-items: center; text-decoration: none; }

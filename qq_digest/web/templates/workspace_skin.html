@@ -78,8 +78,23 @@
     .workspace-app .global-header .brand { font-size:0; gap:0; }
     .workspace-app .global-header .global-nav { justify-content:space-evenly; }
   }
+  .qq-group-avatar { display:block; width:100%; height:100%; object-fit:cover; border-radius:inherit; }
+  .workspace-app .has-avatar { overflow:hidden; background:transparent; }
 </style>
 <script>
+  function loadGroupAvatar(host, groupId) {
+    const id = Number(groupId);
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const image = new Image();
+    image.className = 'qq-group-avatar';
+    image.alt = '';
+    image.decoding = 'async';
+    image.onload = () => {
+      host.replaceChildren(image);
+      host.classList.add('has-avatar');
+    };
+    image.src = '/api/groups/' + id + '/avatar';
+  }
   document.addEventListener('DOMContentLoaded', function(){
     const more=()=>document.getElementById('workspace-more');
     const compact=matchMedia('(max-width:900px)');

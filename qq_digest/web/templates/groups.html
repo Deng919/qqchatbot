@@ -91,6 +91,14 @@ var discoveredBatchGroups=[];
         + '<td data-label="摘要"><a class="btn btn-sm" href="'+escapeHtml(reports)+'">最近摘要</a></td>'
         + '<td data-label="操作"><div class="actions"><a class="btn btn-sm" href="'+escapeHtml(updateUrl(group))+'">更新消息</a><button class="btn btn-sm" onclick="openGroupDetail('+id+')">详情</button></div></td></tr>';
     }).join('');
+    node.querySelectorAll('button.group-name').forEach(function(button,index) {
+      const icon = document.createElement('span');
+      icon.className = 'group-list-avatar';
+      icon.textContent = Array.from(groups[index].name.trim())[0] || '群';
+      icon.setAttribute('aria-hidden','true');
+      button.prepend(icon);
+      loadGroupAvatar(icon, groups[index].group_id);
+    });
   }
 
   function loadGroups() {
