@@ -11,7 +11,7 @@ from pathlib import Path
 from .archive_schema import initialize_archive_schema
 from .models import GroupConfig, NormalizedMessage
 from .message_search import install_message_index
-from .sender_identity import refresh_message_sender
+from .sender_identity import refresh_message_sender, same_sender, _metadata
 
 
 @dataclass(frozen=True)
@@ -366,6 +366,13 @@ class Archive:
                     )
                 else:
                     skipped += 1
+                    original = self.connection.execute(
+                        'SELECT timestamp,sender_qq,content_json FROM messages WHERE group_id=? AND msg_id=?',
+                        (message.group_id, message.msg_id)).fetchone()
+                    if (not original or original['timestamp'] != self._utc_timestamp(message.timestamp)
+                            or not same_sender(_metadata(original['content_json']), original['sender_qq'],
+                                               message.content_json, message.sender_qq)):
+                        continue
                     from .attachment_sources import refresh_attachment_metadata
                     refresh_attachment_metadata(self.connection,message)
                     from .forward_sources import refresh_forward_metadata

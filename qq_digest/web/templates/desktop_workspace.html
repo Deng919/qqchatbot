@@ -31,7 +31,7 @@
   }
   function canonical(value){var url=new URL(value,location.origin);url.searchParams.sort();return url.pathname+url.search+url.hash;}
   function path(value){return new URL(value,location.origin).pathname;}
-  function documentKey(value){var url=new URL(value,location.origin);return url.pathname+(url.pathname==='/bookmarks'?(url.searchParams.get('view')==='knowledge'?':knowledge':':saved'):'');}
+  function documentKey(value){var url=new URL(value,location.origin);return url.pathname+(url.pathname==='/bookmarks'?(['knowledge','collection'].includes(url.searchParams.get('view'))?':'+url.searchParams.get('view'):':saved'):'');}
   function spring(render,initial){
     var x=initial||0,v=0,target=x,raf=0,last=0,done=null,a=15.98,b=5.8007;
     function tick(now){var dt=Math.min((now-last)/1000,.08);last=now;var offset=x-target,c=(v+a*offset)/b,decay=Math.exp(-a*dt),sin=Math.sin(b*dt),cos=Math.cos(b*dt);
@@ -109,7 +109,7 @@
   }
   async function navigate(value,options){
     options=options||{};var url=local(value);if(!url)return false;var version=++requested;
-    if(options.reuse&&path(url)==='/bookmarks'&&active&&active.win.featureFlags.bookmarks===false){var library=new URL(url,location.origin);library.searchParams.set('view','knowledge');url=local(library.href);}
+    if(options.reuse&&documentKey(url)==='/bookmarks:saved'&&active&&active.win.featureFlags.bookmarks===false){var library=new URL(url,location.origin);library.searchParams.set('view','knowledge');url=local(library.href);}
     var record=options.id!==undefined?pages[options.id]:pages.find(function(item){return item.ready&&!item.failed&&(options.reuse?documentKey(item.url)===documentKey(url):canonical(item.url)===canonical(url));});
     if(record&&record.failed)record=null;
     if(!record){record=createPage(url);showNotice('正在打开…');}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timezone
 from pathlib import Path
 import sqlite3
 
@@ -35,9 +36,19 @@ def _metadata(value):
     return value if isinstance(value,dict) else {}
 
 
+def same_sender(old, old_qq, new, new_qq):
+    """Only combine sources with compatible sender identifiers."""
+    if old_qq and new_qq and old_qq != new_qq:
+        return False
+    a, b = old.get('sender_uid'), new.get('sender_uid')
+    if not a or not b or a == b:
+        return True
+    return bool(old_qq and old_qq == new_qq and str(old_qq) in (a, b))
+
+
 def sender_fields(row):
     metadata=_metadata(row['content_json'])
-    name=_name(metadata.get('sender_name'))
+    name=_name(metadata.get('sender_card')) or _name(metadata.get('sender_name')) or _name(metadata.get('sender_nickname'))
     if not name:return {}
     qq=_qq(row['sender_qq'])
     return {'sender_name':name,'sender_label':name+(f' · {qq}' if qq else '')}
@@ -46,16 +57,18 @@ def sender_fields(row):
 def refresh_message_sender(connection,message):
     incoming=message.content_json
     if not _name(incoming.get('sender_name')) and not (incoming.get('sender_uid') and _qq(message.sender_qq)):return
-    row=connection.execute('SELECT sender_qq,content_json FROM messages WHERE group_id=? AND msg_id=?',
+    row=connection.execute('SELECT timestamp,sender_qq,content_json FROM messages WHERE group_id=? AND msg_id=?',
         (message.group_id,message.msg_id)).fetchone()
-    if row is None:return
-    metadata=_metadata(row['content_json']);old_uid=metadata.get('sender_uid');uid=incoming.get('sender_uid')
-    if old_uid and old_uid!=uid:return
+    if row is None or row['timestamp'] != message.timestamp.astimezone(timezone.utc).isoformat():return
+    metadata=_metadata(row['content_json']);uid=incoming.get('sender_uid')
     old_qq=_qq(row['sender_qq']);incoming_qq=_qq(message.sender_qq)
-    if old_qq and incoming_qq and old_qq!=incoming_qq:return
+    if metadata.get('sender_uid') and not uid and not (old_qq and old_qq==incoming_qq):return
+    if not same_sender(metadata,old_qq,incoming,incoming_qq):return
     qq=incoming_qq or old_qq
-    if _name(incoming.get('sender_name')):metadata['sender_name']=_name(incoming['sender_name'])
-    if uid:metadata['sender_uid']=uid
+    for field in ('sender_name','sender_card','sender_nickname'):
+        if _name(incoming.get(field)):
+            metadata[field]=_name(incoming[field])
+    if uid and not metadata.get('sender_uid'):metadata['sender_uid']=uid
     if metadata==_metadata(row['content_json']) and qq==row['sender_qq']:return
     connection.execute('UPDATE messages SET sender_qq=?,content_json=? WHERE group_id=? AND msg_id=?',
         (qq,json.dumps(metadata,ensure_ascii=False),message.group_id,message.msg_id))
@@ -102,7 +115,7 @@ class SenderIdentityResolver:
     def resolve(self,group_id,uid='',qq=None):
         qq=_qq(qq);fallback={'sender_qq':qq} if qq else {}
         if not isinstance(uid,str):return fallback
-        if not uid and qq:
+        if qq and (not uid or uid == str(qq)):
             uids=self.qq_uids.get(qq,set())
             if len(uids)==1:uid=next(iter(uids))
         person=self.people.get(uid)
@@ -114,15 +127,17 @@ class SenderIdentityResolver:
         members=self.members.get((group_id,uid),set())
         cards={row[1] for row in members if row[1]}
         names={row[2] for row in members if row[2]}
-        name=next(iter(cards)) if len(cards)==1 else next(iter(names)) if len(names)==1 else ''
-        if not name and len(person['nickname'])==1:name=next(iter(person['nickname']))
+        if len(cards)==1:result['sender_card']=next(iter(cards))
+        if len(names)==1:result['sender_nickname']=next(iter(names))
+        elif len(person['nickname'])==1:result['sender_nickname']=next(iter(person['nickname']))
+        name=result.get('sender_card') or result.get('sender_nickname')
         if name:result['sender_name']=name
         return result
 
     def enrich(self,message):
         metadata=dict(message.content_json)
         result=self.resolve(message.group_id,metadata.get('sender_uid',''),message.sender_qq)
-        if result.get('sender_name'):metadata['sender_name']=result['sender_name']
+        metadata.update({k:v for k,v in result.items() if k!='sender_qq' and not metadata.get(k)})
         return message.model_copy(update={'sender_qq':result.get('sender_qq',message.sender_qq),'content_json':metadata})
 
 
@@ -133,9 +148,10 @@ def enrich_archive_senders(archive,resolver):
         while rows:=cursor.fetchmany(500):
             for row in rows:
                 metadata=_metadata(row['content_json'])
+                if row['group_id'] < 0 or metadata.get('platform') == 'wechat':continue
                 result=resolver.resolve(row['group_id'],metadata.get('sender_uid',''),row['sender_qq'])
                 if not result:continue
-                if result.get('sender_name'):metadata['sender_name']=result['sender_name']
+                metadata.update({k:v for k,v in result.items() if k!='sender_qq' and not metadata.get(k)})
                 raw=json.dumps(metadata,ensure_ascii=False)
                 qq=result.get('sender_qq',row['sender_qq'])
                 if qq==row['sender_qq'] and metadata==_metadata(row['content_json']):continue

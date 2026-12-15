@@ -1,4 +1,5 @@
 """Authenticated bookmark API and page."""
+import asyncio
 from typing import Annotated, Literal
 from contextlib import nullcontext
 
@@ -6,6 +7,7 @@ from fastapi import Depends, HTTPException, Path, Query, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
+from ..message_collection import collection, collection_context
 from ..bookmarks import BookmarkConflict, BookmarkService
 from ..operations import OperationBusy
 
@@ -57,11 +59,40 @@ def add_bookmark_routes(app, *, archive, config, templates, require_login, opera
         except OSError as exc: raise HTTPException(503, '收藏保存失败，请检查存储位置后重试') from exc
 
     @app.get('/bookmarks')
-    async def page(request: Request, view: Literal['saved', 'knowledge'] = 'saved'):
+    async def page(request: Request, view: Literal['saved', 'knowledge', 'collection'] = 'saved'):
         try: require_login(request)
         except HTTPException: return RedirectResponse('/login', status_code=303)
-        if not app.state.features.enabled('bookmarks'):view = 'knowledge'
-        return templates.TemplateResponse(request, 'knowledge.html' if view == 'knowledge' else 'bookmarks.html', {'collection_view':view})
+        if view == 'saved' and not app.state.features.enabled('bookmarks'):
+            view = 'knowledge'
+        template = {'saved': 'bookmarks.html', 'knowledge': 'knowledge.html', 'collection': 'message_collection.html'}
+        return templates.TemplateResponse(request, template[view], {'collection_view': view})
+
+    @app.get('/api/message-collection', dependencies=[Depends(require_login)])
+    async def messages(group_id: int | None = None, day: str | None = Query(None, max_length=10),
+                       section: Literal['all', 'shares', 'other', 'chatter', 'link', 'image', 'file',
+                                        'forward', 'unnamed', 'untraced'] = 'all',
+                       q: str = Query('', max_length=100), page: int = Query(1, ge=1, le=2**31)):
+        def read():
+            with archive.read_snapshot() as reader:
+                return collection(reader, zone_name=config.summary.timezone if config else 'Asia/Shanghai',
+                                  db_dir=config.ntqq.db_dir if config else '', group_id=group_id, day=day,
+                                  section=section, q=q, page=page)
+        try:
+            return await asyncio.to_thread(read)
+        except LookupError as exc:
+            raise HTTPException(404, '找不到该群的普通消息归档') from exc
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(422, '请选择有效日期') from exc
+
+    @app.get('/api/message-collection/context', dependencies=[Depends(require_login)])
+    async def source_context(group_id: int, msg_id: str = Query(min_length=1, max_length=512),
+                             direction: Literal['around', 'before', 'after'] = 'around',
+                             cursor: str | None = Query(None, max_length=512)):
+        def read():
+            with archive.read_snapshot() as reader:
+                return collection_context(reader, db_dir=config.ntqq.db_dir if config else '',
+                                          group_id=group_id, msg_id=msg_id, direction=direction, cursor=cursor)
+        return await asyncio.to_thread(lambda: execute(read))
 
     @app.get('/api/bookmarks', dependencies=[Depends(require_login)])
     async def list_items(status: Literal['pending', 'completed', 'all'] = 'pending',

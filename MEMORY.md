@@ -2,11 +2,19 @@
 
 最后更新：2026-12-15。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
 
+## 原消息与来源核对（2026-12-15）
+
+- 用户优先梳理原始消息与出处，暂缓摘要改造。资料库新增「群聊收集」视图 `/bookmarks?view=collection`。保留原收藏默认页。登录后通过 `/api/message-collection` 和 `/api/message-collection/context` 查询普通群，二手群独立。桌面工作区单独识别收集页。列表按群和归档时区选日或查全部日期，先检索再分页，支持姓名、原话、文件名、消息编号和来源缺失筛选。
+- `qq_digest/message_collection.py` 在只读快照中按群和消息编号还原来源。保留归档署名，区分当前群名片、昵称与转发节点。无渠道记录的旧 QQ 消息通过群、消息编号、时间及无冲突的身份回查本机消息库。运行时补充信息依赖本机快照，不回写原文和身份，不打开附件正文。未解出的转发和附件保留类型与缺失信息。链接仅取原文可核对的安全网址。附近原话只供核对。疑似闲聊采用保守整句规则，折叠不删，仍可检索。本轮没有做语义分类或用途推断，没有生成或重写历史摘要。
+- 采集侧见 `collector/ntqq.py`、`sender_identity.py`、`archive.py`。新记录保留名片、昵称与附件渠道，支持数字形式的成员标识。按群和时间查询文本索引，避免乱序旧行截断。合并、重复采集时检查时间和身份冲突。微信不用 QQ 身份表。只读核对命令为 `python -m scripts.audit_message_sources`，覆盖全部归档，普通群另逐群核对三类计数、首条上下文与零写入。仅做汇总核验，不把本机统计或消息写入项目。
+- 当前桌面快捷方式 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-15-Shares-Release/QQDigestDesktop.exe`，后端标识 `2026-12-15-shares`。已核对发行清单、二进制及模板、原配置路径、图标、注册表文件 `D:/Cache/QQDigestDesktop/updates/registry.json`，回退版本为当日 Collection 版。测试缓存和合成预览在 `D:/Cache/QQDigest-Shares-20261215`。同一发行二进制用隔离合成数据启动，已检查登录、收集页、原消息 API、简报引用与来源状态。未启动正式采集。
+- 本轮 pytest 分组执行，采集、来源、归档、上下文及收集页 Chromium 交互 185 项通过，桌面导航、收藏、功能开关和阅读等 132 项通过，导入、存储交接、资料库和事件阅读等 186 项通过。独立 Chromium 覆盖窄屏、桌面与深浅色合成数据。未运行完整测试集，未量化闲聊识别准确率。
+
 ## 收集整理与简报阅读（2026-12-15）
 
 - 用户定位为独立的群聊消息收集整理平台。已移除归档问答、报告问答、提醒规则、Windows 提醒及其页面、API、开关和后台任务。旧功能标记不再进入功能目录，不能通过 API 重新启用。保留旧数据库表与清理群资料时的关联处理，不清空历史记录。自动采集、定时摘要、原话和上下文、来源异常提示、QQ Bot 已配置的报告投递均保留。AI 生成仍用 Cockpit，本次未改变模型和报告格式。
 - 首页与 `/reports` 使用 `workspace_skin.html`、`brief_landscape.html`、`brief_reader.html` 和 `brief_style.html`。左侧筛群，顶部查找与日期筛选，正文按事件阅读，可切换只看标题，宽屏正文显示可跳转的目录。群聊卡片、按群阅读和报告管理在右上角阅读方式菜单。生成面板保留时段选择和单次补读前情。资料库沿用 `/bookmarks`，收纳已收藏、整理的资料和按开关显示的待确认。简报可收藏，也能在原消息上下文中单独整理资料并保留来源。
-- 当前桌面入口 `D:/Desktop/QQ Digest.lnk` 已切到 `D:/Apps/QQDigestDesktop-2026-12-15-Collection-Release/QQDigestDesktop.exe`，后端标识 `2026-12-15-collection`。核对发行摘要、模板、可执行文件、原配置引用、图标和 `D:/Cache/QQDigestDesktop/updates/registry.json`，保留 Context 版回退。同一二进制在隔离合成归档启动，登录、双群速览、引用、链接、来源健康、资料库与旧接口不可用均通过。预览和测试缓存位于 `D:/Cache/QQDigest-Collection-20261215`。
+- 当时桌面入口 `D:/Desktop/QQ Digest.lnk` 已切到 `D:/Apps/QQDigestDesktop-2026-12-15-Collection-Release/QQDigestDesktop.exe`，后端标识 `2026-12-15-collection`。核对发行摘要、模板、可执行文件、原配置引用、图标和 `D:/Cache/QQDigestDesktop/updates/registry.json`，保留 Context 版回退。同一二进制在隔离合成归档启动，登录、双群速览、引用、链接、来源健康、资料库与旧接口不可用均通过。预览和测试缓存位于 `D:/Cache/QQDigest-Collection-20261215`。
 - 本轮 pytest 分组验证。阅读与生成相关 258 项通过。跨模块首轮 321 通过、1 失败、1 跳过。修正收藏空页提示断言后，资料库、查找与简报浏览器 41 项通过。功能移除、调度、存储交接与导航等 137 项通过。通过本机 Python Playwright 自带的 Node 驱动补跑桌面导航，修正旧群卡片模拟数据与过期页面入口后 3 项通过，覆盖 9 个独立 Chromium 脚本。各轮有重叠。另做全套 pytest 收集检查和 340 至 1366 像素、深浅色合成预览。未跑全套用例，未用正式配置启动采集或重写历史报告。真实聊天中的语义准确率仍未量化。
 
 ## 回读原文与前情（2026-12-13）

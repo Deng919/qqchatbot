@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}群聊收集 - QQ Digest{% endblock %}
+{% block page_title %}资料库{% endblock %}
+{% block content %}
+<section id="mc" aria-label="群聊收集">
+  <form id="mc-filters">
+    <select class="input" id="mc-group" aria-label="选择群聊"></select>
+    <div class="mc-dates"><input class="input" type="date" aria-label="消息日期" id="mc-day"><button class="btn" id="mc-any" type="button">全部日期</button></div>
+    <input class="input" type="search" id="mc-search" maxlength="100" aria-label="搜索原消息" placeholder="群名片、昵称、原话或文件名">
+    <button type="submit" class="btn btn-primary">查找</button>
+  </form>
+  <div id="mc-bar">
+    <div id="mc-tabs" role="group" aria-label="消息分类"></div>
+    <select id="mc-type" class="input" aria-label="按来源筛选">
+      <option value="">更多筛选</option><option value="link">链接</option><option value="image">图片</option>
+      <option value="file">文件</option><option value="forward">转发</option>
+      <option value="unnamed">缺少昵称</option><option value="untraced">来源待核实</option>
+    </select>
+  </div>
+  <p id="mc-status" role="status"></p>
+  <div id="mc-list"></div>
+  <div id="mc-pages" hidden><button type="button" class="btn" id="mc-prev">上一页</button><span id="mc-page"></span><button type="button" class="btn" id="mc-next">下一页</button></div>
+</section>
+<dialog id="mc-dialog" aria-labelledby="mc-title">
+  <div class="mc-line"><h2 id="mc-title">原消息与上下文</h2><button type="button" class="btn btn-sm" id="mc-close">关闭</button></div>
+  <div id="mc-info"></div><div id="mc-context"></div>
+</dialog>
+<style>
+#mc{max-width:1080px;margin:auto}
+#mc-filters{display:grid;grid-template-columns:minmax(150px,1fr) auto minmax(205px,1.18fr) auto;gap:10px}
+#mc .input{width:100%;min-width:0;color:var(--ink);background:var(--paper);height:41px;padding:0 12px}
+#mc .mc-dates,#mc-pages,.mc-line,#mc-tabs,#mc-bar,.mc-actions,.mc-media{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#mc .mc-dates{flex-wrap:nowrap;gap:5px}
+#mc-any{white-space:nowrap}
+#mc-any[aria-pressed=true]{color:var(--accent);background:var(--wash)}
+#mc-bar,.mc-line{justify-content:space-between}
+#mc-bar{margin-top:24px;border-bottom:1px solid var(--rule);padding-bottom:10px}
+#mc #mc-type{width:auto;height:34px;font-size:13px}
+#mc-tabs{gap:4px}
+#mc-tabs button,.mc-action{cursor:pointer;background:transparent;color:var(--copy);font:inherit;border:0;border-radius:8px;padding:8px 11px}
+#mc-tabs button[aria-pressed=true],#mc-tabs button:hover,.mc-action:hover{color:var(--accent);background:var(--wash)}
+#mc-tabs button[aria-pressed=true]{font-weight:650}
+#mc-tabs span{margin-left:7px;font-size:12px;font-variant-numeric:tabular-nums}
+#mc-status,.mc-meta,#mc-info,.mc-context,.mc-chat summary,#mc-pages{font-size:13px;color:var(--text-soft);line-height:1.75}
+#mc-status{margin:14px 0}
+#mc-list{background:var(--paper);border:1px solid var(--rule);border-radius:15px;overflow:hidden}
+#mc-list:empty{display:none}
+.mc-row{display:grid;grid-template-columns:38px minmax(0,1fr);gap:13px;padding:20px 24px;overflow-wrap:anywhere}
+#mc-list>*+*,.mc-chat .mc-row{border-top:1px solid var(--rule)}
+.mc-mark{width:38px;height:38px;display:grid;place-items:center;background:var(--wash);color:var(--accent);border-radius:13px;font-size:16px;font-weight:650}
+.mc-name{font-size:15px;color:var(--ink);font-weight:650}
+.mc-meta{margin-left:9px;font-variant-numeric:tabular-nums}
+.mc-row .mc-text{white-space:pre-wrap;margin:7px 0 0;color:var(--ink);line-height:1.8;font-size:15px;max-height:15em;overflow:auto}
+.mc-media{margin:10px 0 0;gap:7px}
+.mc-media a,.mc-media span{border-radius:7px;background:var(--surface-subtle);padding:7px 11px;font-size:13px;max-width:100%;overflow-wrap:anywhere}
+.mc-media a,.mc-action{color:var(--accent);text-decoration:none}
+.mc-media a:hover{text-decoration:underline}
+.mc-context{padding:7px 12px;border-left:2px solid var(--rule);margin:10px 0 0;white-space:pre-wrap;max-height:10em;overflow:auto}
+.mc-actions{gap:6px;margin-top:8px}
+#mc .mc-action,#mc .mc-actions .btn{font-size:13px;min-height:27px;height:auto;padding:3px 7px}
+.mc-actions .mc-action:first-child{margin-left:-7px}
+.mc-chat summary,.mc-forward summary{cursor:pointer;padding:17px 24px;background:var(--surface-subtle)}
+.mc-forward{margin-top:10px;font-size:14px}
+.mc-forward summary{padding:8px 12px;border-radius:7px}
+#mc-pages{margin:22px auto;justify-content:center}
+#mc-dialog{width:min(770px,94vw);max-height:90vh;overflow:auto;padding:22px;border:1px solid var(--rule);border-radius:16px;background:var(--paper);color:var(--ink)}
+#mc-dialog::backdrop{background:rgb(20 20 45 / .38)}
+#mc-title{font-size:18px;margin:0}#mc-info{overflow-wrap:anywhere;margin:12px 0;white-space:pre-line}
+@media(max-width:1120px){ #mc-filters{grid-template-columns:minmax(0,1fr) auto}#mc-filters .btn-primary{justify-self:end;width:100%}}
+@media(max-width:670px){ #mc-filters{grid-template-columns:minmax(0,1fr) auto}#mc-group,#mc .mc-dates{grid-column:1/-1}
+#mc-bar{margin-top:14px}#mc-tabs button{padding:6px 7px;font-size:13px}#mc-tabs{gap:0}#mc-tabs span{margin-left:4px}
+.mc-row{padding:16px 13px;grid-template-columns:minmax(0,1fr)}.mc-mark{display:none}.mc-chat summary{padding:14px}
+#mc-dialog{padding:15px}.mc-actions{gap:3px}.mc-line{gap:4px}}
+</style>
+{% include "message_context_script.html" %}
+<script>
+(function(){
+  const el=id=>document.getElementById('mc-'+id);
+  const group=el('group'),day=el('day'),query=el('search'),type=el('type'),list=el('list'),status=el('status');
+  const labels={link:'链接',image:'图片',file:'文件',audio:'语音',video:'视频',sticker:'表情',forward:'转发',attachment:'附件'};
+  const tabs={all:'全部',shares:'分享',other:'其他消息',chatter:'疑似闲聊'};
+  let zone;
+  const localTime=iso=>new Date(iso).toLocaleString('zh-CN',{timeZone:zone,hour12:false});
+  let page=1,section='all',version=0,allDates=false;
+  function node(tag,cls,text){
+    const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;
+  }
+  function action(text,fn){
+    const n=node('button','mc-action',text);n.type='button';n.onclick=fn;return n;
+  }
+  function name(r){
+    return r.sender_name||(r.message_type==='system'?'系统消息':r.sender_qq?'未获取昵称 · QQ '+r.sender_qq:'发送者待核实');
+  }
+  function provenance(r){
+    return r.channel||(r.verified?'已与 QQ 消息库核对 · 原采集渠道未记录':'原采集渠道未记录');
+  }
+  function open(r){
+    const dialog=el('dialog'),host=el('context');
+    const info=[r.platform+' · '+r.group_name+(r.platform==='QQ'?'（'+r.group_id+'）':'')+' · '+r.time,
+      '发送者　'+name(r)+(r.sender_name&&r.sender_qq?' · QQ '+r.sender_qq:'')];
+    if(r.sender_card)info.push('归档群名片　'+r.sender_card);
+    if(r.sender_nickname)info.push('归档昵称　'+r.sender_nickname);
+    if(r.current_card&&r.current_card!==r.sender_card)info.push('当前群名片　'+r.current_card);
+    if(r.current_nickname&&r.current_nickname!==r.sender_nickname)info.push('当前昵称　'+r.current_nickname);
+    info.push('消息编号　'+r.msg_id,'来源　'+provenance(r),'采集时间　'+localTime(r.collected_at));
+    for(const ref of r.attachments)info.push(labels[ref.kind]+'　'+ref.name+(ref.source?' · '+ref.source:''));
+    if(r.incomplete)info.push('附件来源不完整，可能还有其他媒体。');
+    el('info').textContent=info.join('\n');
+    dialog.showModal();
+    mountMessageContext(host,{groupId:r.group_id,citedId:r.msg_id,isCurrent:()=>dialog.open,
+      formatMeta:item=>localTime(item.timestamp)+' · '+name(item)+(item.name_source==='directory'?'（成员表补充）':''),
+      url:'/api/message-collection/context?'+new URLSearchParams({group_id:r.group_id,msg_id:r.msg_id})});
+  }
+  function media(host,r){
+    const row=node('div','mc-media');
+    for(const url of r.links){
+      const a=node('a','',url.replace(/^https?:\/\//,'').split(/[/?#]/)[0]+' ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.title=url;row.append(a);
+    }
+    for(const file of r.attachments){
+      const label=labels[file.kind];row.append(node('span','',file.name===label?label:label+' · '+file.name));
+    }
+    if(row.childElementCount)host.append(row);
+  }
+  function render(r){
+    const row=node('article','mc-row'),body=node('div',''),header=node('div','mc-line');
+    const by=node('div',''),who=name(r),alias=r.sender_nickname||r.current_nickname;
+    by.append(node('span','mc-name',who));
+    if(alias&&alias!==who)by.append(node('span','mc-meta',(r.sender_nickname?'昵称 ':'当前昵称 ')+alias));
+    if(r.current_card&&r.current_card!==who&&r.current_card!==alias)by.append(node('span','mc-meta','当前群名片 '+r.current_card));
+    if(r.name_source==='directory')by.append(node('span','mc-meta','成员表补充'));
+    if(r.tags.length)by.append(node('span','mc-meta',r.tags.map(k=>labels[k]).join(' · ')));
+    header.append(by,node('time','mc-meta',allDates?r.time:r.time.slice(11)));body.append(header);
+    if(r.text)body.append(node('div','mc-text',r.text));
+    media(body,r);
+    if(r.forwarded.length){
+      const f=node('details','mc-forward');f.append(node('summary','',r.forwarded.length+' 条转发原文'));
+      for(const entry of r.forwarded){
+        f.append(node('div','mc-context',name(entry)+'　'+entry.text));media(f,entry);
+      }
+      body.append(f);
+    }
+    if(r.nearby?.length){
+      const context=node('details','mc-forward');context.open=['shares','image','file','link','forward'].includes(section);context.append(node('summary','','附近原话 · '+r.nearby.length+' 条'));
+      for(const entry of r.nearby)context.append(node('div','mc-context',localTime(entry.timestamp).split(' ').pop()+'　'+name(entry)+'　'+entry.text));
+      body.append(context);
+    }
+    const actions=node('div','mc-actions');
+    actions.append(action('来源与上下文',()=>open(r)));
+    actions.append(action('整理成资料',e=>openKnowledgeSave(r.group_id,r.msg_id,e.currentTarget)));
+    appendBookmarkAction(actions,{kind:'message',group_id:r.group_id,msg_id:r.msg_id});
+    body.append(actions);
+    row.append(node('span','mc-mark',r.sender_name?Array.from(who)[0]:'·'),body);return row;
+  }
+  function display(data){
+    const counts=data.counts;zone=data.timezone;
+    group.replaceChildren(...data.groups.map(g=>new Option((g.group_id<0?'微信 · ':'QQ · ')+g.name,g.group_id)));
+    group.value=String(data.group_id);day.value=data.day==='all'?'':data.day;refreshDateHints();
+    el('any').setAttribute('aria-pressed',String(allDates));
+    type.value=tabs[section]?'':section;
+    el('tabs').replaceChildren();
+    for(const [key,title] of Object.entries(tabs)){
+      const b=action(title,()=>load(key));b.setAttribute('aria-pressed',String(section===key));
+      b.append(node('span','',formatNumber(counts[key])));el('tabs').append(b);
+    }
+    if(!data.groups.length)status.textContent='还没有群聊归档。请先在「群聊」里选择要收集的群。';
+    else if(!data.total)status.textContent='没有匹配的消息。可切换日期、清空搜索词或查看全部消息。';
+    else status.textContent=(allDates?'全部日期':data.day)+'　共 '+formatNumber(data.total)+' 条 · 最新在前'+
+      (section==='chatter'?'　仅按常见寒暄和表情初筛，展开可看原话。':'');
+    list.replaceChildren();
+    let pack=null,items=[];
+    for(const r of data.results){
+      if(r.section!=='chatter'){pack=null;list.append(render(r));continue;}
+      if(!pack||items[0].time.slice(0,10)!==r.time.slice(0,10)){
+        pack=node('details','mc-chat');items=[];pack.open=Boolean(query.value.trim());
+        pack.append(node('summary',''));list.append(pack);
+      }
+      items.push(r);pack.firstChild.textContent='疑似闲聊 · '+items.length+' 条　'+(allDates?r.time.slice(0,10)+' ':'')+
+        r.time.slice(11,16)+' – '+items[0].time.slice(11,16);pack.append(render(r));
+    }
+    const pages=Math.ceil(data.total/data.page_size);
+    el('pages').hidden=pages<=1;el('prev').disabled=page<=1;el('next').disabled=page>=pages;el('page').textContent=page+' / '+pages;
+  }
+  async function load(next=section,n=1){
+    section=next;page=n;
+    const token=++version,params=new URLSearchParams({section,page,q:query.value.trim()});
+    if(group.value)params.set('group_id',group.value);
+    if(allDates||day.value)params.set('day',allDates?'all':day.value);
+    list.replaceChildren();el('pages').hidden=true;status.textContent='正在读取本地原消息…';
+    try{
+      const result=await api('GET','/api/message-collection?'+params);
+      if(token===version)display(result);
+    }catch(e){if(token===version)status.textContent='读取失败，'+e.message;}
+  }
+  group.onchange=()=>{day.value='';load('all');};
+  day.onchange=()=>{allDates=false;load();};
+  el('any').onclick=()=>{allDates=!allDates;day.value='';load();};
+  type.onchange=()=>load(type.value||'all');
+  el('filters').onsubmit=e=>{e.preventDefault();load('all');};
+  query.onsearch=()=>{if(!query.value)load('all');};
+  el('close').onclick=()=>el('dialog').close();
+  el('dialog').onclose=()=>destroyMessageContext(el('context'));
+  for(const [id,delta] of [['prev',-1],['next',1]])el(id).onclick=()=>{load(section,page+delta);el('bar').scrollIntoView();};
+  window.addEventListener('qq-digest-workspace-refresh',()=>load(section,page));
+  load();
+})();
+</script>
+{% endblock %}

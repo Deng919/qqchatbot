@@ -11,6 +11,7 @@
 </nav>
 {% elif page_path in ['/bookmarks','/candidates'] %}
 <nav class="section-nav" aria-label="资料库分类">
+<a href="/bookmarks?view=collection" {% if collection_view|default('') == 'collection' %}aria-current="page" class="active"{% endif %}>群聊收集</a>
 {% if features.get('bookmarks',true) %}<a href="/bookmarks" {% if page_path == '/bookmarks' and collection_view|default('saved') == 'saved' %}aria-current="page" class="active"{% endif %}>已收藏</a>{% endif %}
 <a href="/bookmarks?view=knowledge" {% if page_path == '/bookmarks' and collection_view|default('saved') == 'knowledge' %}aria-current="page" class="active"{% endif %}>整理的资料</a>
 {% if features.get('review',true) %}<a href="/candidates" {% if page_path == '/candidates' %}aria-current="page" class="active"{% endif %}>待确认</a>{% endif %}

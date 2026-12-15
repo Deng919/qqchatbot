@@ -33,7 +33,7 @@ TEMPLATES = (
     "storage_management.html", "storage_management_script.html",
     "find_style.html", "find_helpers.html", "find_script.html",
     "message_context_script.html", "attachment_controls.html",
-    "knowledge.html", "knowledge_script.html", "knowledge_save.html",
+    "message_collection.html", "knowledge.html", "knowledge_script.html", "knowledge_save.html",
     "bookmarks.html", "bookmarks_script.html", "bookmark_actions.html", "action_icons.html",
     "mycortex_actions.html", "source_health.html",
     "first_use.html", "first_use_script.html",

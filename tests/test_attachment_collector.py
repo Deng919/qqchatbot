@@ -104,7 +104,7 @@ def test_fts_collection_recovers_exact_indexed_image_when_message_snapshot_is_st
     assert images[0].message_type=='file'
     assert images[0].content_json['sender_uid']=='u_sender'
     assert images[0].content_json['attachments']==[{
-        'key':'image:'+'78'*16+':0','kind':'image','name':'photo.png','path':'','md5':'78'*16}]
+        'key':'image:'+'78'*16+':0','kind':'image','origin':'ntqq_media_index','name':'photo.png','path':'','md5':'78'*16}]
 
 
 def test_indexed_images_merge_only_exact_group_message_and_timestamp(ntqq_fts_dbs):

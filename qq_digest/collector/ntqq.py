@@ -19,12 +19,24 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from ..models import NormalizedMessage
-from ..sender_identity import SenderIdentityResolver
+from ..sender_identity import SenderIdentityResolver, same_sender
 from .base import CollectionIncompleteError, Collector
 from .protobuf import extract_message_text
 
 
 _META_COLUMNS = '"40001","40020","40021","40027","40050"'
+
+
+def _merge_identity(previous, incoming):
+    if (previous.timestamp != incoming.timestamp or previous.group_id != incoming.group_id
+            or previous.msg_id != incoming.msg_id
+            or not same_sender(previous.content_json, previous.sender_qq, incoming.content_json, incoming.sender_qq)):
+        return None
+    metadata = dict(previous.content_json)
+    for key in ('sender_name', 'sender_uid', 'sender_card', 'sender_nickname'):
+        if incoming.content_json.get(key) and not metadata.get(key):
+            metadata[key] = incoming.content_json[key]
+    return previous.model_copy(update={'content_json': metadata, 'sender_qq': previous.sender_qq or incoming.sender_qq})
 
 
 class NTQQCollector(Collector):
@@ -95,11 +107,6 @@ class NTQQCollector(Collector):
                 ts = row[1] if use_searchable else row[4]
                 peer = peer or ""
                 ts = ts or 0
-                # NTQQ rowids are chronological. Once the descending scan
-                # reaches data older than the requested 30-day window, stop
-                # before touching unrelated historical pages.
-                if ts and ts < cutoff_ts:
-                    break
                 if peer and str(peer).isdigit() and ts >= cutoff_ts:
                     gid = int(peer)
                     gid_counts[gid] = gid_counts.get(gid, 0) + 1
@@ -154,21 +161,26 @@ class NTQQCollector(Collector):
                     connection=self._open_msg_db()
                     try:rows=self._scan_metadata(connection,group_id,int(start.timestamp()),int(end.timestamp()))
                     finally:connection.close()
-                    verified = {(str(row[0]), row[3]) for row in rows}
-                    sequences = {(str(row[0]), row[3]): row[5] for row in rows if isinstance(row[5], int)}
+                    indexed = {(str(row[0]), row[3]): row for row in rows}
                     for message in messages:
-                        identity = (message.msg_id, int(message.timestamp.timestamp()))
-                        if identity not in verified:
+                        row = indexed.get((message.msg_id, int(message.timestamp.timestamp())))
+                        if not row or not same_sender(message.content_json, message.sender_qq,
+                                                      {'sender_uid': row[4]}, row[2]):
                             message.content_json['attachment_source_unavailable'] = True
-                        if identity in sequences:
-                            message.content_json['message_sequence'] = sequences[identity]
+                        elif isinstance(row[5], int):
+                            message.content_json['message_sequence'] = row[5]
                     for message in self._fetch_blobs(rows,group_id,datetime.now(self.timezone)):
-                        if not message.content_json.get('attachments') and not message.content_json.get('forward_messages'):continue
-                        previous=by_id.get(message.msg_id)
-                        if previous is not None:
-                            if previous.timestamp==message.timestamp:
-                                by_id[message.msg_id]=previous.model_copy(update={'content_json':{**previous.content_json,**{key:value for key,value in message.content_json.items() if key in ('attachments','forward_messages')}}})
-                        else:by_id[message.msg_id]=message
+                        previous = by_id.get(message.msg_id)
+                        if previous is None:
+                            if message.content_json.get('attachments') or message.content_json.get('forward_messages'):
+                                by_id[message.msg_id] = message
+                            continue
+                        merged = _merge_identity(previous, message)
+                        if merged is not None:
+                            for key in ('attachments', 'forward_messages'):
+                                if message.content_json.get(key):
+                                    merged.content_json[key] = message.content_json[key]
+                            by_id[message.msg_id] = merged
                 except (sqlite3.Error,CollectionIncompleteError):
                     for message in messages:message.content_json['attachment_source_unavailable']=True
             else:
@@ -179,9 +191,9 @@ class NTQQCollector(Collector):
                     for message in self._collect_message_media(group_id, start, end):
                         previous = by_id.get(message.msg_id)
                         if previous is None:
-                            if message.text:
+                            if message.text or message.content_json.get('attachments') or message.content_json.get('forward_messages'):
                                 by_id[message.msg_id] = message
-                        elif previous.timestamp == message.timestamp:
+                        elif (previous := _merge_identity(previous, message)) is not None:
                             metadata = dict(previous.content_json)
                             used_recovery = 'message_sequence' not in metadata
                             metadata.setdefault('message_sequence', message.content_json['message_sequence'])
@@ -200,13 +212,7 @@ class NTQQCollector(Collector):
                                 used_recovery = True
                             if used_recovery:
                                 metadata['attachment_source_unavailable'] = True
-                            update = {'content_json': metadata}
-                            old_uid = previous.content_json.get('sender_uid')
-                            new_uid = message.content_json.get('sender_uid')
-                            if (previous.sender_qq is None and message.sender_qq is not None
-                                    and (not old_uid or not new_uid or old_uid == new_uid)):
-                                update['sender_qq'] = message.sender_qq
-                            by_id[message.msg_id] = previous.model_copy(update=update)
+                            by_id[message.msg_id] = previous.model_copy(update={'content_json': metadata})
                 except (sqlite3.Error, ValueError, TypeError, KeyError):
                     pass
             # The media index can be newer than the decrypted message snapshot.
@@ -216,7 +222,8 @@ class NTQQCollector(Collector):
                     previous = by_id.get(message.msg_id)
                     if previous is None:
                         by_id[message.msg_id] = message
-                    elif previous.timestamp == message.timestamp:
+                    elif (previous := _merge_identity(previous, message)) is not None:
+                        by_id[message.msg_id] = previous
                         refs = list(previous.content_json.get('attachments', []))
                         # The message element is authoritative when both source
                         # snapshots already supply image identities for this ID.
@@ -261,6 +268,12 @@ class NTQQCollector(Collector):
             )
             for mid, ts, uid, sender, sequence, text, kind, metadata in rows:
                 content = json.loads(metadata)
+                for ref in content.get('attachments', []):
+                    ref['origin'] = 'ntqq_message_media'
+                if not text and content.get('attachments'):
+                    text = ''.join('[图片]' if ref['kind']=='image' else '[文件]' for ref in content['attachments'])
+                if not text and content.get('forward_messages'):
+                    text = '[转发]'
                 content.update(sender_uid=uid, message_sequence=sequence, attachment_source_unavailable=True)
                 yield self._resolve_sender(NormalizedMessage(
                     msg_id=mid, group_id=group_id, sender_qq=sender,
@@ -318,7 +331,7 @@ class NTQQCollector(Collector):
                 refs = message.content_json['attachments']
                 md5 = digest.hex()
                 if len(refs) < 100 and not any(ref['md5'] == md5 for ref in refs):
-                    refs.append({'key': f'image:{md5}:{len(refs)}', 'kind': 'image',
+                    refs.append({'key': f'image:{md5}:{len(refs)}', 'kind': 'image', 'origin':'ntqq_media_index',
                         'name': str(name or '图片')[:200], 'path': str(local_path or ''), 'md5': md5})
         finally:
             connection.close()
@@ -337,15 +350,10 @@ class NTQQCollector(Collector):
             cursor = connection.execute(
                 'SELECT "40001","40050","40020","40021","40027",'
                 '"41701","41702","41703","41704" '
-                'FROM group_msg_fts ORDER BY rowid DESC'
+                'FROM group_msg_fts WHERE "40027"=? AND "40021"=? AND "40050" BETWEEN ? AND ? '
+                'ORDER BY "40050" DESC,rowid DESC', (group_id, str(group_id), start_ts, end_ts)
             )
-            gid = str(group_id)
-            for row in cursor:
-                timestamp = int(row[1] or 0)
-                if timestamp and timestamp < start_ts:
-                    break
-                if row[3] == gid and start_ts <= timestamp <= end_ts:
-                    rows.append(row)
+            rows.extend(cursor)
         except sqlite3.DatabaseError as exc:
             raise CollectionIncompleteError(f"消息全文读取不完整: {exc}") from exc
         finally:
@@ -362,7 +370,9 @@ class NTQQCollector(Collector):
         msg_id, timestamp, sender_uid, _gid_text, _gid_int, body, filename, kind, _subtype = row
         text = (body or filename or "").strip()
         if not text:
-            return None
+            if str(kind) != '3':
+                return None
+            text = '[文件]'
 
         kind_map = {
             "2": "text",
@@ -374,7 +384,7 @@ class NTQQCollector(Collector):
         sender_text = str(sender_uid or "")
         sender_qq = int(sender_text) if sender_text.isdigit() else None
         content_json = {"sender_uid": sender_text} if sender_text else {}
-        if str(kind)=='3':content_json['attachments']=[{'key':'file:unknown:0','kind':'file','name':filename or text,'path':'','md5':''}]
+        if str(kind)=='3':content_json['attachments']=[{'key':'file:unknown:0','kind':'file','origin':'ntqq_fts','name':filename or text,'path':'','md5':''}]
         return self._resolve_sender(NormalizedMessage(
             msg_id=str(msg_id),
             group_id=group_id,
@@ -464,23 +474,27 @@ class NTQQCollector(Collector):
                         )
                     blob = blob_map[msg_id]
                     text, msg_type = extract_message_text(blob)
-                    if not text:
-                        continue  # unsupported messages are intentionally omitted
                     kind = self._map_kind(msg_type)
                     from ..attachment_sources import attachment_refs
                     refs=attachment_refs(blob)
+                    for ref in refs:ref['origin']='ntqq_message'
                     metadata={'sender_uid':sender_uid} if sender_uid else {}
                     if isinstance(sequence, int):metadata['message_sequence']=sequence
                     if refs:metadata['attachments']=refs
                     from ..forward_sources import forward_records
                     forwards=forward_records(blob)
                     if forwards:metadata['forward_messages']=forwards
+                    if not text:
+                        if not refs and not forwards:continue
+                        kind = 'file' if refs else 'forward'
+                        text = ('[图片]' if all(ref['kind']=='image' for ref in refs) else '[文件]') if refs else '[转发]'
                     yield self._resolve_sender(NormalizedMessage(
                         msg_id=str(msg_id),
                         group_id=group_id,
                         sender_qq=sender if sender else None,
                         timestamp=datetime.fromtimestamp(ts, tz=self.timezone),
                         message_type=kind,
+                        source_id='ntqq_message',
                         text=text,
                         content_json=metadata,
                         collected_at=collected_at,
