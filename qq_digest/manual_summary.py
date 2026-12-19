@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -11,6 +12,7 @@ from zoneinfo import ZoneInfo
 from .archive import Archive
 from .candidates import CandidateService
 from .group_summary import GroupSummaryBuilder, summary_input_fingerprint
+from .report_revisions import ReportRevisionService, RevisionConflict
 from .reports import ReportWriter, published_report_is_valid
 from .summary import Summarizer
 
@@ -88,10 +90,12 @@ class ManualSummaryService:
         knowledge_paths: dict[str, Path] | None = None,
         single_day_as_daily: bool = False,
         attachment_config=None,
+        archive_phase=nullcontext,
     ) -> None:
         self.archive = archive
+        self.archive_phase = archive_phase
         from .attachments import AttachmentService
-        self.attachments=AttachmentService(archive,attachment_config)
+        self.attachments = AttachmentService(archive, attachment_config, write_phase=archive_phase)
         self.candidates = CandidateService(archive)
         self.report_writer = ReportWriter(report_dir)
         self.max_context_chars = max_context_chars
@@ -104,36 +108,29 @@ class ManualSummaryService:
         self.single_day_as_daily = single_day_as_daily
 
     def run(self, request: ManualSummaryRequest, *, on_progress=None) -> ManualSummaryResult:
-        job_id = self.archive.start_job("manual_summary")
+        with self.archive_phase():
+            job_id = self.archive.start_job("manual_summary")
         try:
-            groups = self._selected_groups(request.group_ids)
-            result = self._run_groups(request, groups, on_progress=on_progress)
+            result = self._run_groups(request, on_progress=on_progress)
         except Exception as exc:
-            self.archive.finish_job(job_id, "failed", self._safe_error(exc))
+            with self.archive_phase():
+                self.archive.finish_job(job_id, "failed", self._safe_error(exc))
             raise
-        self.archive.finish_job(
-            job_id,
-            result.status,
-            (
-                json.dumps(
-                    [asdict(item) for item in result.failed_groups],
-                    ensure_ascii=False,
-                )
-                if result.failed_groups
-                else ""
-            ),
-        )
+        failures = json.dumps([asdict(item) for item in result.failed_groups], ensure_ascii=False)
+        with self.archive_phase():
+            self.archive.finish_job(job_id, result.status, failures if result.failed_groups else "")
         return result
 
-    def _selected_groups(self, group_ids: Sequence[int]):
-        enabled = {group.group_id: group for group in self.archive.summary_groups(enabled_only=True)}
+    @staticmethod
+    def _selected_groups(archive: Archive, group_ids: Sequence[int]):
+        enabled = {group.group_id: group for group in archive.summary_groups(enabled_only=True)}
         missing = [group_id for group_id in group_ids if group_id not in enabled]
         if missing:
             joined = "、".join(str(group_id) for group_id in missing)
             raise ValueError(f"群 {joined} 不存在或未启用，或已注册为二手群，不能生成普通摘要")
         return [enabled[group_id] for group_id in group_ids]
 
-    def _run_groups(self, request, groups, *, on_progress=None) -> ManualSummaryResult:
+    def _run_groups(self, request, *, on_progress=None) -> ManualSummaryResult:
         start, end = range_window(request, self.timezone)
         start_date = request.start_date.isoformat()
         end_date = request.end_date.isoformat()
@@ -141,7 +138,27 @@ class ManualSummaryService:
         report_date = start_date if kind == 'daily' else f"{start_date} 至 {end_date}"
         result = ManualSummaryResult()
         builder = GroupSummaryBuilder(self.summarizer)
-        knowledge_base = self._load_knowledge_base()
+        id_field = 'report_id' if kind == 'daily' else 'manual_report_id'
+
+        def report_for(archive, group_id):
+            if kind == 'daily':
+                return archive.report_for(group_id, start_date)
+            return archive.manual_report_for(group_id, start_date, end_date, 'adaptive')
+
+        snapshots = []
+        with self.archive_phase(), self.archive.read_snapshot() as reader:
+            groups = self._selected_groups(reader, request.group_ids)
+            knowledge_base = self._load_knowledge_base()
+            revisions = ReportRevisionService(reader)
+            for group in groups:
+                messages = reader.messages_in_window(group.group_id, start, end)
+                background = (
+                    reader.messages_in_window(group.group_id, start - timedelta(days=3), start)
+                    if request.include_background else []
+                )
+                existing = report_for(reader, group.group_id)
+                version = revisions.current_version(kind, existing[id_field]) if existing is not None else None
+                snapshots.append((group, messages, background, existing, version))
 
         def progress(group, stage):
             if on_progress is not None:
@@ -157,9 +174,8 @@ class ManualSummaryService:
                     # a failed job.
                     logger.warning("手动摘要进度回调失败: %s", exc)
 
-        for group in groups:
+        for group, messages, background, existing, version in snapshots:
             progress(group, 'scanning')
-            messages = self.archive.messages_in_window(group.group_id, start, end)
             messages = self.attachments.prepare(messages)
             if not messages:
                 result.skipped_groups.append(
@@ -171,8 +187,6 @@ class ManualSummaryService:
                 )
                 progress(group, 'skipped')
                 continue
-            background = (self.archive.messages_in_window(group.group_id, start - timedelta(days=3), start)
-                          if request.include_background else [])
             fingerprint = summary_input_fingerprint(
                 group=group,
                 report_kind=kind,
@@ -181,12 +195,6 @@ class ManualSummaryService:
                 knowledge_base=knowledge_base,
                 max_context_chars=self.max_context_chars,
                 background_messages=background,
-            )
-            existing = self.archive.report_for(group.group_id,start_date) if kind == 'daily' else self.archive.manual_report_for(
-                group.group_id,
-                start_date,
-                end_date,
-                "adaptive",
             )
             if (
                 existing is not None
@@ -230,43 +238,48 @@ class ManualSummaryService:
                     "end_date": end_date,
                     "window_end_inclusive": False,
                 }
-                prepared = self.report_writer.prepare_named(
-                    stem, artifact.markdown, payload
-                )
-                old_candidate_ids = (
-                    self.archive.candidates_for_report(existing["candidate_ids"])
-                    if existing is not None
-                    else []
-                )
-                try:
-                    with self.archive.transaction():
-                        candidate_ids = [
-                            self.candidates.create_in_transaction(**kwargs)
-                            for kwargs in artifact.candidate_kwargs
-                        ]
-                        record = self.archive.record_report_in_transaction if kind == 'daily' else self.archive.record_manual_report_in_transaction
-                        scope = {'report_date':start_date} if kind == 'daily' else dict(start_date=start_date,end_date=end_date,detail_mode='adaptive')
-                        report_id = record(
-                            group_id=group.group_id,
-                            **scope,
-                            effective_template="adaptive",
-                            markdown_path=prepared.paths.markdown,
-                            json_path=prepared.paths.json,
-                            candidate_ids=candidate_ids,
-                            input_fingerprint=fingerprint,
-                            source_message_count=artifact.source_message_count,
-                            revision_markdown=artifact.markdown,
-                            revision_payload=payload,
-                        )
-                        self.archive.delete_unreferenced_pending_candidates_in_transaction(
-                            old_candidate_ids
-                        )
-                        prepared.install()
-                except Exception:
-                    prepared.rollback()
-                    raise
-                prepared.finalize()
-                row = self.archive.report_for(group.group_id,start_date) if kind == 'daily' else self.archive.manual_report_by_id(report_id)
+                with self.archive_phase():
+                    prepared = self.report_writer.prepare_named(stem, artifact.markdown, payload)
+                    try:
+                        with self.archive.transaction():
+                            self.archive.connection.execute('BEGIN IMMEDIATE')
+                            if self._selected_groups(self.archive, [group.group_id])[0] != group:
+                                raise RevisionConflict('群设置已变化，请重新生成摘要')
+                            current = report_for(self.archive, group.group_id)
+                            if current != existing or (
+                                current is not None
+                                and ReportRevisionService(self.archive).current_version(kind, current[id_field]) != version
+                            ):
+                                raise RevisionConflict('报告已有变化，请核对后重新生成')
+                            old_candidate_ids = (
+                                self.archive.candidates_for_report(current["candidate_ids"])
+                                if current is not None else []
+                            )
+                            candidate_ids = [
+                                self.candidates.create_in_transaction(**kwargs)
+                                for kwargs in artifact.candidate_kwargs
+                            ]
+                            record = self.archive.record_report_in_transaction if kind == 'daily' else self.archive.record_manual_report_in_transaction
+                            scope = {'report_date': start_date} if kind == 'daily' else dict(start_date=start_date, end_date=end_date, detail_mode='adaptive')
+                            record(
+                                group_id=group.group_id,
+                                **scope,
+                                effective_template="adaptive",
+                                markdown_path=prepared.paths.markdown,
+                                json_path=prepared.paths.json,
+                                candidate_ids=candidate_ids,
+                                input_fingerprint=fingerprint,
+                                source_message_count=artifact.source_message_count,
+                                revision_markdown=artifact.markdown,
+                                revision_payload=payload,
+                            )
+                            self.archive.delete_unreferenced_pending_candidates_in_transaction(old_candidate_ids)
+                            prepared.install()
+                    except Exception:
+                        prepared.rollback()
+                        raise
+                    prepared.finalize()
+                    row = report_for(self.archive, group.group_id)
                 if row is None:
                     raise RuntimeError("范围报告记录不存在")
                 result.created_reports.append(self._report_result(row, group, kind))

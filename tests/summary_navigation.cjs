@@ -135,6 +135,7 @@ const settle=()=>new Promise(setImmediate);
   // Render the actual dashboard and follow lazy expansion through a second page.
   function historyElement(){return {children:[],events:{},dataset:{},hidden:false,open:false,clientHeight:200,scrollTop:0,classList:{toggle(){}},setAttribute(){},focus(){},appendChild(child){this.children.push(child);child.parentElement=this;return child;},addEventListener(name,fn){this.events[name]=fn;},remove(){const i=this.parentElement.children.indexOf(this);if(i>=0)this.parentElement.children.splice(i,1);},set textContent(value){this.children=[];this._text=String(value);},get textContent(){return this._text||'';}};}
   document.createElement=()=>deckNode(historyElement());window.matchMedia=()=>({matches:false});
+  global.loadGroupAvatar=()=>{};
   vm.runInThisContext(fs.readFileSync('qq_digest/web/templates/summary_deck_motion.html','utf8').replace(/<\/?script>/g,''));
   vm.runInThisContext(fs.readFileSync('qq_digest/web/templates/inbox_reading_script.html','utf8').replace(/<\/?script>/g,''));
   inboxApplyView=()=>{};summaryGeneratedReading=null;summaryExpanded={'group:11':true};

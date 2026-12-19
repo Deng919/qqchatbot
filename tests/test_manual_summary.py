@@ -327,6 +327,40 @@ def test_manual_summary_publication_failure_preserves_previous_state(
     assert not list((tmp_path / "reports").glob(".*.bak"))
 
 
+def test_manual_summary_preserves_newer_report_revision(tmp_path):
+    from qq_digest.report_revisions import ReportRevisionService
+
+    service, archive, ai = make_service(tmp_path, [GroupConfig(group_id=123, name="群一")])
+    add_message(archive, 123, "m1")
+    request = ManualSummaryRequest((123,), date(2026, 9, 1), date(2026, 9, 7))
+    report_id = service.run(request).created_reports[0].report_id
+    add_message(archive, 123, "m-new", hour=11)
+    report = archive.manual_report_by_id(report_id)
+    original_markdown = (tmp_path / "reports" / "range__2026-09-01__2026-09-07__123__adaptive.md").read_bytes()
+    original_chat = ai.chat
+
+    def revise_while_generating(messages):
+        other = Archive.open(tmp_path / "archive.sqlite")
+        try:
+            with other.transaction():
+                ReportRevisionService(other).record_generated_in_transaction(
+                    'range', report_id, '较新的版本', {}, '独立任务发布',
+                )
+        finally:
+            other.close()
+        return original_chat(messages)
+
+    ai.chat = revise_while_generating
+    result = service.run(request)
+
+    assert result.failed_groups[0].stage == "publication"
+    assert "报告已有变化" in result.failed_groups[0].error
+    assert archive.manual_report_by_id(report_id) == report
+    assert ReportRevisionService(archive).version('range', report_id, 2)['markdown'] == '较新的版本'
+    assert (tmp_path / "reports" / "range__2026-09-01__2026-09-07__123__adaptive.md").read_bytes() == original_markdown
+    assert not list((tmp_path / "reports").glob(".*.tmp"))
+
+
 def test_missing_citation_failure_preserves_previous_report(tmp_path):
     service, archive, ai = make_service(tmp_path, [GroupConfig(group_id=123, name="群一")])
     add_message(archive, 123, "m1")

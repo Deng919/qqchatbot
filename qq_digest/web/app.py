@@ -328,10 +328,40 @@ def create_app(
         )
 
     def _run_manual_summary_task(cfg, payload: ManualRangePayload, *, single_day_as_daily=False, on_progress=None):
+        from contextlib import ExitStack, contextmanager
+        from time import monotonic, sleep
+
         from ..ai.factory import build_ai_client
         from ..manual_summary import ManualSummaryRequest, ManualSummaryService
+        from ..storage_files import activity_lock, StorageBusy
+        from .storage_handoff import runtime_state
 
-        worker_archive = Archive.open(cfg.archive_path)
+        archive_identity = cfg.archive_path.stat()
+
+        @contextmanager
+        def archive_phase():
+            deadline = monotonic() + 1800
+            with ExitStack() as stack:
+                while True:
+                    state = runtime_state(app)
+                    if state['read_only']:
+                        raise ValueError(state['message'])
+                    try:
+                        stack.enter_context(activity_lock(cfg.data_dir))
+                    except StorageBusy:
+                        if monotonic() >= deadline:
+                            raise ValueError('归档持续占用，等待保存超过 30 分钟') from None
+                        sleep(0.5)
+                    else:
+                        break
+                state = runtime_state(app)
+                if state['read_only']:
+                    raise ValueError(state['message'])
+                if not os.path.samestat(archive_identity, cfg.archive_path.stat()):
+                    raise ValueError('归档已更换，请重新生成摘要')
+                yield
+
+        worker_archive = None
         ai_client = None
         try:
             summary_request = ManualSummaryRequest(
@@ -340,18 +370,21 @@ def create_app(
                 include_background=getattr(payload, "include_background", False),
             )
             from ..summary_generation import preview_summary
-            preview_summary(worker_archive, summary_request, cfg.summary.timezone)
             ai_client = build_ai_client(cfg)
-            service = ManualSummaryService(
-                attachment_config=cfg,
-                archive=worker_archive,
-                ai_client=ai_client,
-                report_dir=cfg.report_dir,
-                max_context_chars=cfg.ai.max_context_chars,
-                timezone_name=cfg.summary.timezone,
-                knowledge_paths=cfg.resolve_knowledge_paths(),
-                single_day_as_daily=single_day_as_daily,
-            )
+            with archive_phase():
+                worker_archive = Archive.open(cfg.archive_path)
+                preview_summary(worker_archive, summary_request, cfg.summary.timezone)
+                service = ManualSummaryService(
+                    attachment_config=cfg,
+                    archive=worker_archive,
+                    ai_client=ai_client,
+                    report_dir=cfg.report_dir,
+                    max_context_chars=cfg.ai.max_context_chars,
+                    timezone_name=cfg.summary.timezone,
+                    knowledge_paths=cfg.resolve_knowledge_paths(),
+                    single_day_as_daily=single_day_as_daily,
+                    archive_phase=archive_phase,
+                )
             result = service.run(
                 summary_request,
                 on_progress=on_progress,
@@ -372,7 +405,8 @@ def create_app(
         finally:
             if ai_client is not None:
                 ai_client.close()
-            worker_archive.close()
+            if worker_archive is not None:
+                worker_archive.close()
 
     lifespan = background_lifespan(
         config=config, archive=archive, candidates=candidates, knowledge=knowledge,
@@ -1385,7 +1419,7 @@ def create_app(
         if not cfg:
             raise HTTPException(status_code=500, detail="配置不可用")
         try:
-            with operations.claim("manual_summary"):
+            with operations.claim("manual_summary", hold_storage=False):
                 try:
                     return await guarded_to_thread(
                         _run_manual_summary_task, cfg, payload

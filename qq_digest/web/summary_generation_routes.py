@@ -70,7 +70,7 @@ def add_summary_generation_routes(app, *, archive, config, require_login, run_su
         except ValueError as exc:
             raise HTTPException(422, detail=str(exc)) from exc
 
-        claim = operations.claim('manual_summary')
+        claim = operations.claim('manual_summary', hold_storage=False)
         try:
             claim.__enter__()
         except OperationBlocked as exc:
@@ -111,7 +111,7 @@ def add_summary_generation_routes(app, *, archive, config, require_login, run_su
                 progress.finish(identifier, error='任务处理失败，请查看运行记录。已生成的摘要可以继续阅读。')
                 raise
             finally:
-                # The worker owns the lock, independent of request cancellations.
+                # The worker owns the task claim, independent of request cancellations.
                 claim.__exit__(None, None, None)
 
         task = asyncio.create_task(worker())

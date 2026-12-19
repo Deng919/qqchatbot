@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from threading import Event
+from time import monotonic, sleep
 from uuid import uuid4
 
 import runpy
@@ -30,7 +31,9 @@ def test_service_reports_real_stages_and_group_outcomes(tmp_path):
 def test_generation_progress_visible_during_ai_and_recovers_result(reading_client, monkeypatch):
     client, archive, config = reading_client
     config.summary.timezone = 'Asia/Shanghai'
+    archive.upsert_groups([GroupConfig(group_id=22, name='第二群')])
     add_message(archive, 11, 'p11')
+    add_message(archive, 22, 'p22')
     ai = manual_helpers['RecordingAI']()
     entered, release = Event(), Event()
     original = ai.chat
@@ -45,7 +48,7 @@ def test_generation_progress_visible_during_ai_and_recovers_result(reading_clien
     assert client.get(progress_url).status_code == 401
     login(client)
     generation_id = str(uuid4())
-    payload = dict(group_ids=[11], start_date='2026-09-02', end_date='2026-09-02', generation_id=generation_id)
+    payload = dict(group_ids=[11, 22], start_date='2026-09-02', end_date='2026-09-02', generation_id=generation_id)
     with ThreadPoolExecutor() as executor:
         pending = executor.submit(client.post, '/api/summaries', json=payload)
         try:
@@ -54,19 +57,55 @@ def test_generation_progress_visible_during_ai_and_recovers_result(reading_clien
             assert progress['generation_id'] == generation_id
             assert progress['status'] == 'running'
             assert progress['stage'] == 'summary'
-            assert progress['completed'] == 0 and progress['total'] == 1
+            assert progress['completed'] == 0 and progress['total'] == 2
             assert progress['current_group']['group_id'] == 11
             assert client.post('/api/summaries', json=payload).status_code == 409
+            assert client.app.state.operations.can_start('sync')
+            from subprocess import run
+            import sys
+            writer = """
+import runpy
+import sys
+from pathlib import Path
+from qq_digest.archive import Archive
+from qq_digest.storage_files import activity_lock
+
+with activity_lock(sys.argv[1]):
+    archive = Archive.open(Path(sys.argv[2]))
+    try:
+        add_message = runpy.run_path('tests/test_manual_summary.py')['add_message']
+        add_message(archive, 11, 'arrived-during-generation', hour=11)
+        add_message(archive, 22, 'arrived-before-second-group', hour=11)
+    finally:
+        archive.close()
+"""
+            completed = run([sys.executable, '-c', writer, str(config.data_dir),
+                             str(config.archive_path)], cwd=Path(__file__).resolve().parents[1],
+                            capture_output=True, text=True, timeout=5)
+            assert completed.returncode == 0, completed.stderr
+            from qq_digest.storage_files import activity_lock
+            with activity_lock(config.data_dir):
+                release.set()
+                deadline = monotonic() + 5
+                while client.get(progress_url).json()['generation']['stage'] != 'publication':
+                    assert monotonic() < deadline, 'generation never reached publication'
+                    sleep(0.02)
+                assert archive.report_for(11, '2026-09-02') is None
+                assert not pending.done()
         finally:
             release.set()
         response = pending.result()
     assert response.status_code == 200, response.text
     progress = client.get(progress_url, params={'generation_id': generation_id}).json()['generation']
     assert progress['status'] == 'success'
-    assert progress['completed'] == 1 and progress['counts']['created'] == 1
+    assert progress['completed'] == 2 and progress['counts']['created'] == 2
     assert progress['result'] == response.json()
+    assert archive.count_messages(11) == 2
+    assert archive.count_messages(22) == 2
+    assert archive.report_for(11, '2026-09-02')['source_message_count'] == 1
+    assert archive.report_for(22, '2026-09-02')['source_message_count'] == 1
     assert client.post('/api/summaries', json=payload).status_code == 409
-    assert ai.calls == [11]
+    assert ai.calls == [11, 22]
 
 
 def test_busy_daily_rejects_a_new_submission_before_creating_progress(reading_client):
