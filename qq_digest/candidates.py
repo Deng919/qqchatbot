@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 
 from .archive import Archive
 from .group_selection import normalize_group_selection
@@ -10,6 +12,43 @@ from .models import SummaryCandidate
 
 class CandidateConflictError(ValueError):
     """The stored candidate changed after the editor opened its draft."""
+
+
+def _same_pending_topic(left: SummaryCandidate, right: SummaryCandidate, link: str) -> bool:
+    left_title = " ".join(unicodedata.normalize("NFKC", left.title).casefold().split())
+    right_title = " ".join(unicodedata.normalize("NFKC", right.title).casefold().split())
+    if not left_title or not right_title:
+        return False
+    if left_title == right_title and link.lower().startswith(("https://", "http://")):
+        return True
+    if left.group_id != right.group_id:
+        return False
+    left_ids, right_ids = set(left.message_ids), set(right.message_ids)
+    shared = len(left_ids & right_ids)
+    if shared < 3 or 5 * shared < 4 * max(len(left_ids), len(right_ids)):
+        return False
+    return left_title == right_title or (
+        min(len(left_title), len(right_title)) >= 8
+        and SequenceMatcher(None, left_title, right_title, autojunk=False).ratio() >= 0.90
+    )
+
+
+def _group_pending_candidates(items: list[SummaryCandidate]) -> list[list[SummaryCandidate]]:
+    groups: list[list[SummaryCandidate]] = []
+    buckets: dict[tuple[str, str, int | None], list[list[SummaryCandidate]]] = {}
+    for item in items:
+        link = item.link.strip()
+        bucket = buckets.setdefault((item.candidate_type, link, None if link else item.group_id), [])
+        for group in bucket:
+            # Require each pair to match so an intermediate title cannot join distinct topics.
+            if all(_same_pending_topic(item, member, link) for member in group):
+                group.append(item)
+                break
+        else:
+            group = [item]
+            bucket.append(group)
+            groups.append(group)
+    return groups
 
 
 class CandidateService:
@@ -166,14 +205,24 @@ class CandidateService:
         where, params = self._filters(**filters)
         return self.archive.connection.execute(f'SELECT COUNT(*) FROM candidates{where}', params).fetchone()[0]
 
-    def query_page(self, *, page=1, page_size=20, **filters) -> dict:
+    def query_page(self, *, page=1, page_size=20, group_duplicates=False, **filters) -> dict:
         if type(page) is not int or not 1 <= page <= 2**31 or type(page_size) is not int or not 1 <= page_size <= 100:
             raise ValueError('候选分页参数无效')
         where, params = self._filters(**filters)
+        offset = (page - 1) * page_size
+        ordered = f'SELECT * FROM candidates{where} ORDER BY updated_at DESC, candidate_id DESC'
+        if group_duplicates and filters.get('status', 'pending') == 'pending':
+            rows = self.archive.connection.execute(ordered, params)
+            groups = _group_pending_candidates([self._row_to_candidate(row) for row in rows])
+            visible = groups[offset:offset + page_size]
+            return {
+                'items': [group[0] for group in visible],
+                'total': len(groups), 'page': page, 'page_size': page_size,
+                'sources': {group[0].candidate_id: group for group in visible if len(group) > 1},
+            }
         total = self.archive.connection.execute(f'SELECT COUNT(*) FROM candidates{where}', params).fetchone()[0]
         rows = self.archive.connection.execute(
-            f'SELECT * FROM candidates{where} ORDER BY updated_at DESC, candidate_id DESC LIMIT ? OFFSET ?',
-            [*params, page_size, (page - 1) * page_size],
+            ordered + ' LIMIT ? OFFSET ?', [*params, page_size, offset],
         ).fetchall()
         return {'items': [self._row_to_candidate(row) for row in rows], 'total': total,
                 'page': page, 'page_size': page_size}

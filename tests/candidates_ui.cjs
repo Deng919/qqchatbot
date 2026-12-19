@@ -5,6 +5,7 @@ const elements={},requests=[],notices=[],listeners={},get=id=>elements[id]??=nod
 const scope={console,URLSearchParams,formatNumber:String,escapeHtml:v=>String(v??''),toast:(m,type)=>notices.push({m,type}),appendBookmarkAction(){},confirm:()=>true,location:{search:''},document:{getElementById:get,createElement:node,querySelector:()=>submit,querySelectorAll:()=>[],addEventListener(k,fn){listeners[k]=fn;}},GroupSelector:{params(p,n){if(n.value)p.append('group_ids',n.value)},error(){}},api:(method,url,body)=>new Promise((resolve,reject)=>requests.push({method,url,body,resolve,reject}))};
 vm.createContext(scope);vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],scope);
 const tick=()=>new Promise(setImmediate),item=(id=1)=>({candidate_id:id,candidate_type:'resource',status:'pending',title:'标题 '+id,link:'',reason:'理由',excerpt:'片段',group_name:'合成群',message_ids:[],source_context:[]});
+scope.appendMyCortexAction=()=>{};
 function editFields(){get('edit-type').value='resource';get('edit-title').value='修改标题';get('edit-reason').value='修改理由';}
 async function pendingSwitch(){scope.currentCandidate=item();scope.viewCandidate(2);const loading=requests.shift();assert.equal(scope.currentCandidate,null,'a pending target switch must invalidate the old editable candidate');scope.saveCandidateEdit({preventDefault(){}});assert.equal(requests.length,0,'old candidate cannot save under a new view token');loading.resolve(item(2));await tick();assert.equal(scope.currentCandidate.candidate_id,2);}
 async function pendingRefresh(){scope.currentCandidate=item();editFields();get('candidate-edit-form').hidden=false;scope.saveCandidateEdit({preventDefault(){}});requests.shift().resolve(item());await tick();assert.equal(get('candidate-edit-form').hidden,true,'save response must not leave an editable form while its detail refresh is pending');requests.splice(0).forEach(r=>r.resolve(r.url.includes('?')?{candidates:[]} : item()));await tick();}
@@ -44,6 +45,16 @@ async function pendingRefresh(){scope.currentCandidate=item();editFields();get('
   const action=scope.candidateAction(1,'later');const mutation=requests.shift();scope.candidateAction(1,'later');assert.equal(requests.length,0,'duplicate status action blocked');
   assert.equal(mutation.url,'/api/candidates/1/later');mutation.resolve({status:'later'});await tick();
   const reload=requests.find(r=>r.url.startsWith('/api/candidates?'));assert.ok(reload);const query=new URLSearchParams(reload.url.split('?')[1]);assert.equal(query.get('group_ids'),'123');assert.equal(query.get('q'),'教程');assert.equal(query.get('status'),'pending');assert.equal(query.get('date_from'),'2026-10-01');
+  assert.equal(query.get('group_duplicates'),'true','pending list requests duplicate grouping before pagination');
+  const grouped=scope.renderCandidate({...item(2),sources:[
+    {...item(2),group_name:'来源乙',created_date:'2026-10-02'},
+    {...item(1),group_name:'来源甲',created_date:'2026-10-01'},
+  ]});
+  assert.match(grouped,/<details[^>]*>\s*<summary>查看 2 次来源<\/summary>/);
+  assert.match(grouped,/来源甲/);
+  assert.match(grouped,/来源乙/);
+  assert.match(grouped,/viewCandidate\(1\)/);
+  assert.match(grouped,/viewCandidate\(2\)/);
   requests.splice(0).forEach(r=>r.resolve(r.url.startsWith('/api/candidates?')?{candidates:[]}:{...item(2)}));await action;await tick();
   const failed=scope.candidateAction(1,'confirm');const failure=requests.shift();const e=Error('后台任务正在运行');e.status=409;failure.reject(e);await failed;
   assert.match(get('candidate-feedback').textContent,/后台任务正在运行/);assert.equal(get('candidate-group').value,'123');

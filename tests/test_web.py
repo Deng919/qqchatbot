@@ -1910,6 +1910,89 @@ def test_candidate_api_filters_history_and_returns_details(web_client):
     assert [item["candidate_id"] for item in pending["candidates"]] == [candidate_id]
 
 
+def test_pending_candidates_group_across_pages_and_keep_each_source_reviewable(web_client):
+    client, original_id, _ = web_client
+    archive = client.app.state.archive
+    archive.upsert_groups([GroupConfig(group_id=456, name="另一个测试群")])
+    candidates = client.app.state.candidates
+    unrelated_id = candidates.create(
+        group_id=123, created_date="2026-08-25", candidate_type="resource",
+        title="站点的演示模板", link="https://example.com", reason="同站点的另一项资源",
+        message_ids=["m1"],
+    )
+    duplicate_id = candidates.create(
+        group_id=456, created_date="2026-08-26", candidate_type="resource",
+        title="站点", link="https://example.com", reason="在另一个群分享",
+        message_ids=["m2"],
+    )
+    client.post("/login", data={"password": "password123"}, follow_redirects=False)
+
+    baseline = client.get("/api/candidates").json()
+    assert baseline["total"] == 3
+    assert "sources" not in baseline["candidates"][0]
+
+    params = {"group_duplicates": "true", "page_size": 1}
+    first = client.get("/api/candidates", params=params).json()
+    assert first["total"] == 2
+    representative, = first["candidates"]
+    assert representative["candidate_id"] == duplicate_id
+    assert representative["message_ids"] == ["m2"]
+    assert [
+        (source["candidate_id"], source["group_name"], source["created_date"])
+        for source in representative["sources"]
+    ] == [(duplicate_id, "另一个测试群", "2026-08-26"), (original_id, "测试群", "2026-08-24")]
+
+    second = client.get("/api/candidates", params={**params, "page": 2}).json()
+    assert [item["candidate_id"] for item in second["candidates"]] == [unrelated_id]
+
+    filtered = client.get("/api/candidates", params={
+        **params, "group_id": 123, "date_to": "2026-08-24", "q": "高质量教程",
+    }).json()
+    assert filtered["total"] == 1
+    assert filtered["candidates"][0]["candidate_id"] == original_id
+    assert not filtered["candidates"][0].get("sources")
+
+    assert client.post(f"/api/candidates/{duplicate_id}/later").status_code == 200
+    remaining = client.get("/api/candidates", params={**params, "page_size": 20}).json()
+    assert [item["candidate_id"] for item in remaining["candidates"]] == [unrelated_id, original_id]
+    assert client.get(f"/api/candidates/{original_id}").json()["message_ids"] == ["m1"]
+
+
+def test_pending_candidates_require_matching_titles_and_evidence_for_near_duplicates(web_client):
+    client, _, _ = web_client
+    archive = client.app.state.archive
+    archive.upsert_groups([GroupConfig(group_id=456, name="另一个测试群")])
+    candidates = client.app.state.candidates
+
+    def create(title, message_ids, **overrides):
+        return candidates.create(**{
+            "group_id": 123, "created_date": "2026-08-25", "candidate_type": "experience",
+            "reason": "排障", "title": title, "message_ids": message_ids, **overrides,
+        })
+
+    title = "校园网频繁断线时检查无线网卡驱动"
+    near_title = "校园网频繁断线时检查无线网卡的驱动"
+    shared = ["a", "b", "c", "d"]
+    original = create(title, shared)
+    duplicate = create(near_title, ["e", *reversed(shared)])
+    distinct_topic = create("设置终端编辑器的默认字体", shared)
+    distinct_group = create(title, shared, group_id=456)
+    distinct_messages = create(near_title, ["x", "y", "z", "w"])
+    distinct_link = create(title, shared, link="https://example.com/driver")
+    client.post("/login", data={"password": "password123"}, follow_redirects=False)
+
+    grouped = client.get("/api/candidates", params={
+        "group_duplicates": "true", "candidate_type": "experience",
+    }).json()
+    assert grouped["total"] == 5
+    assert [item["candidate_id"] for item in grouped["candidates"]] == [
+        distinct_link, distinct_messages, distinct_group, distinct_topic, duplicate,
+    ]
+    assert [source["candidate_id"] for source in grouped["candidates"][-1]["sources"]] == [
+        duplicate, original,
+    ]
+
+
 def test_candidate_source_context_api_is_group_scoped_and_detail_only(web_client):
     client, _, _ = web_client
     archive = client.app.state.archive

@@ -1566,6 +1566,7 @@ def create_app(
         q: str = "",
         page: int = Query(1, ge=1),
         page_size: int = Query(20, ge=1, le=100),
+        group_duplicates: bool = False,
     ):
         require_login(request)
         try:
@@ -1578,6 +1579,7 @@ def create_app(
                 date_to=date_to,
                 q=q,
                 page=page,page_size=page_size,
+                group_duplicates=group_duplicates,
             )
             items=result['items']
         except ValueError as exc:
@@ -1585,15 +1587,27 @@ def create_app(
         group_names = {
             group.group_id: group.name for group in _archive(request).all_groups()
         }
+        sources = result.get("sources", {})
+        listed = []
+        for item in items:
+            entry = {
+                **item.model_dump(),
+                "group_name": group_names.get(item.group_id, str(item.group_id)),
+            }
+            if item.candidate_id in sources:
+                entry["sources"] = [
+                    {
+                        "candidate_id": source.candidate_id,
+                        "group_name": group_names.get(source.group_id, str(source.group_id)),
+                        "created_date": source.created_date,
+                        "title": source.title,
+                    }
+                    for source in sources[item.candidate_id]
+                ]
+            listed.append(entry)
         return {
             'total':result['total'],'page':result['page'],'page_size':result['page_size'],
-            "candidates": [
-                {
-                    **item.model_dump(),
-                    "group_name": group_names.get(item.group_id, str(item.group_id)),
-                }
-                for item in items
-            ]
+            "candidates": listed,
         }
 
     @app.get("/api/candidates/{candidate_id}")
