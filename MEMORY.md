@@ -7,6 +7,7 @@
 - 「资料库 → 待确认 → 重点信息」通过 `GET /api/candidates?group_duplicates=true` 在待审核列表筛选后、分页前归组。按同类型、同标题与同链接合并。近似标题须同群、同类型、链接一致，至少共用三条原消息，并且共用引用覆盖双方各自至少八成。每组内两两匹配，以最新更新的候选代表卡片。
 - 展开来源显示原候选的群和日期，可逐条看原消息、入库或设为稍后。处理一个来源后，其他待审核来源继续出现在列表中。原候选 ID、各自引用与数据库结构沿用原有逻辑。详情、其他状态和默认 API 调用继续按候选返回。
 - 只读核对本机归档，176 条待审核候选显示为 174 张卡片，两组归并入口覆盖全部相关来源。Web、候选引用、候选服务和桌面导航 pytest 回归 108 项通过，1 项因 Node 缺少 Playwright 跳过。Node 候选交互检查通过。另用 Python Playwright 独立 Chromium 在 1440 和 390 像素宽度经资料库入口验证跨页合并、键盘展开、各自原消息与逐条审核。验证缓存位于 `D:/Cache/QQDigest-CandidateGrouping-20261220`。已验证源码，桌面安装版待更新。
+- 实现期间执行全量 `python -m pytest`，1942 项通过、4 项跳过、3 项失败。失败项在改动前的 `28d6d80` 分别复现相同结果。`test_selection_import_resume_dedup_and_zero_messages` 和 `test_complete_flow_without_ai_then_reopen` 均预期导入一条合成消息，实得零条。`test_generation_http_rejects_market_before_building_ai[/api/reports/range]` 在拒绝二手群请求前创建了 AI 客户端。
 
 ## 手动摘要与消息更新并行（2026-12-19）
 
