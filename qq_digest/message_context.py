@@ -8,7 +8,8 @@ from .message_images import message_images
 
 
 def message_context(archive: Archive, group_id: int, anchor_id: str, *,
-                    direction: str = 'around', cursor: str | None = None, identity=sender_fields) -> dict:
+                    direction: str = 'around', cursor: str | None = None, identity=sender_fields,
+                    include_images: bool = True) -> dict:
     if direction not in {'around', 'before', 'after'}:
         raise ValueError('上下文方向必须是 around、before 或 after')
     if direction != 'around' and not cursor:
@@ -46,6 +47,8 @@ def message_context(archive: Archive, group_id: int, anchor_id: str, *,
     first, last = (rows[0], rows[-1]) if rows else (edge, edge)
     def serialize(row):
         result={**{key:row[key] for key in ('msg_id','sender_qq','timestamp','text')},**identity(row)}
+        if not include_images:
+            return result
         try:images=message_images(archive,group_id,row['msg_id'])
         except LookupError:images={'items':[],'enabled':False,'read_images':False}
         result.update(images=images['items'],images_enabled=images['enabled'],read_images=images['read_images'])

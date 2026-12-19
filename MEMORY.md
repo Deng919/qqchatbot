@@ -2,6 +2,12 @@
 
 最后更新：2026-12-19。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
 
+## Codex 查阅群聊归档 MCP（2026-12-19）
+
+- `qq_digest/archive_mcp.py` 提供独立的本机 stdio MCP。三个只读工具可列群、按关键词和日期查消息、按群及消息 ID 核对原文与同群前后文。通过 SQLite `mode=ro` 和 `query_only` 读取已归档 QQ 和微信数据。支持单群单日浏览。附件只返回归档元信息。当前归档署名以消息自身保存的来源字段为准。
+- 已在本机 Codex 注册 `qq-digest`，使用 `--active-desktop`，每次查询跟随当前登记的桌面配置。本机已安装 `qq-digest-archive` skill，项目内有同名可维护副本。配置和使用见 [查阅 MCP](docs/archive-mcp.md)。MCP 与后台采集独立，查询能看到的微信新消息取决于中转归档的更新时间。MyCortex 已保存并读回 QQ Digest 项目档案，包含工作区、工具、skill 和文档入口。
+- 本轮 pytest 对 `test_archive_mcp.py`、`test_message_context.py`、`test_message_search.py`、`test_search_pagination.py`、`test_message_collection.py` 共 39 项通过。独立 Codex app-server 已发现三个 MCP 工具和已启用的 skill。从项目外目录用本机注册命令实测 QQ 及微信的归档查询和原文上下文，未输出真实聊天内容。未跑完整测试集。
+
 ## 独立后台消息更新（2026-12-19）
 
 - 用户要求登录后自动收集消息，主界面按需打开。本机已启用当前用户 Windows Run 项 `QQDigestMessageSync`，主窗口项 `QQDigestDesktop` 保持关闭。入口在「设置 → 自动运行 → 开机自启」。后台与主窗口独立，开关即时生效。新安装不预先登记启动项。

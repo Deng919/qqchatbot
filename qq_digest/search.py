@@ -106,9 +106,14 @@ def search_archive(
     page: int = 1, page_size: int = 20, timezone_name: str = "Asia/Shanghai",
     sender_qq: int | None = None, message_type: str | None = None,
     group_ids: list[int] | tuple[int, ...] | None = None,
+    browse_day: bool = False,
 ) -> dict:
     query = query.strip()
-    if len(query) < 2 or len(query) > 100:
+    browse = (
+        browse_day and not query and kind == 'message'
+        and group_id is not None and date_from is not None and date_from == date_to
+    )
+    if not browse and not 2 <= len(query) <= 100:
         raise ValueError("搜索词需为 2 到 100 个字符")
     if kind not in {"all", "message", "report", "knowledge"}:
         raise ValueError("非法搜索类型")
@@ -131,9 +136,9 @@ def search_archive(
     connection = archive.connection
 
     if kind in {"all", "message"}:
-        clauses = ["m.text LIKE ? ESCAPE '\\'"]
-        params: list[object] = [pattern]
-        if archive.message_search_indexed and '\x00' not in query:
+        clauses = [] if browse else ["m.text LIKE ? ESCAPE '\\'"]
+        params: list[object] = [] if browse else [pattern]
+        if not browse and archive.message_search_indexed and '\x00' not in query:
             clauses.append('m.rowid IN (SELECT rowid FROM message_search_fts WHERE message_search_fts MATCH ?)')
             params.append(search_tokens(query))
         if sender_qq is not None:
@@ -167,7 +172,7 @@ def search_archive(
                 "group_name": row["group_name"], "date": local_time.date().isoformat(),
                 "sort_at": row["timestamp"],
                 "title": f"{row['group_name']} · {sender_fields(row).get('sender_label') or row['sender_qq'] or '未知发送者'}",
-                "snippet": _snippet(row["text"], query), "text": row["text"],
+                "snippet": row["text"][:210] if browse else _snippet(row["text"], query), "text": row["text"],
                 "timestamp": row["timestamp"], "sender_qq": row["sender_qq"],
                 "message_type": row["message_type"],
                 **sender_fields(row),
