@@ -2,12 +2,19 @@
 
 最后更新：2026-12-19。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
 
+## 桌面版登录隔离（2026-12-19）
+
+- 旧桌面版的不同配置共享 WebView2 用户目录。独立 Chromium 使用两套合成配置和不同本地端口复现第二套登录覆盖第一套登录，第一套状态接口由 200 变为 401。上次验包与正式窗口存在该条件，无法追溯当次实际会话。现由 `qq_digest/desktop.py` 按配置文件规范路径选择 `WebView2Profiles` 下的独立目录，同路径编辑和版本切换沿用目录。首次升级未迁移旧浏览器偏好和会话，原存储配置及归档不变。
+- `base.html` 在重新登录时标明本地密码、表单内提示空输入，保留稍后登录和当前编辑内容。同配置新版窗口重新打开后，原窗口聚焦和定时检查使用受保护的运行状态接口确认登录，恢复导航和状态查询，不重放写入。浏览器仍需正规登录，未修改会话时限。
+- 本轮桌面启动、Web、后台、来源、存储交接等 pytest 172 项通过，桌面导航另 3 项通过（含独立 Chromium）。Node 会话、摘要、批量提交检查通过。独立 Chromium 复测两套配置同时登录、退出隔离，另测合成微信补导及去重。隔离 EXE、发行清单、模板、原配置引用、正式窗口及单后台进程已核实。未跑完整测试集，未在用户窗口提交真实更新。
+- 当前快捷方式 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-19-DesktopLogin-Release/QQDigestDesktop.exe`，WeChatUpdate 版保留回退。后台登录启动项已迁移，主窗口自启关闭。测试和构建缓存 `D:/Cache/QQDigest-DesktopLogin`。复核微信上游旧心跳对应进程已退出，系统在最后心跳后重启过。未恢复微信上游，补导不能生成缺失的源记录。
+
 ## 微信来源停更与更新等待（2026-12-19）
 
 - 原提示操作只跳转群聊页。微信最近同步游标可能晚于来源最后更新，原群聊页按游标预填日期会漏掉上游补写的消息。当前可在提示条或弹窗重新检查、按来源补导已启用微信群。群聊页区分来源停更、上次导入和最新消息，微信更新按归档时区和每群回查天数预填。补导复用现有批量采集，按来源及群号限定范围，仅导入已有归档。状态仍由上游实际心跳决定。未恢复上游微信采集端。
 - `source_health.py`、`web/app.py` 和 `group_batch.py` 提供来源状态、来源标识和日期。页面见 `source_health.html`、`groups.html`、`group_details.html`、`collect.html`。归档被其他任务占用时，`base.html` 中的提交逻辑保留更新参数，等待期间可取消，每 5 秒重试，最多 30 分钟。登录失效、需重启或非冲突错误不会自动重试。
 - 本轮来源、微信、批量更新、Web、定时任务等 pytest 197 项通过。增加等待逻辑后复测来源、群采集、桌面与存储等 139 项通过，两批有重叠。Node 批量反馈、群更新范围、摘要启动检查通过。独立 Chromium 合成数据验证日报冲突、取消、解锁重试、迟到消息补导、重复去重及心跳恢复。实际本机仅只读比对微信来源与归档，未发现窗口内未导入的记录。未运行完整测试集。
-- 当前桌面入口 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-19-WeChatUpdate-Release/QQDigestDesktop.exe`。已验证清单、隔离启动、模板、设置与原配置引用，后台更新项已迁移，BackgroundSync 版保留回退。已开窗口继续使用原版本。测试缓存 `D:/Cache/QQDigest-WeChatUpdate`。
+- 当时桌面入口 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-19-WeChatUpdate-Release/QQDigestDesktop.exe`。已验证清单、隔离启动、模板、设置与原配置引用，后台更新项已迁移，BackgroundSync 版保留回退。已开窗口继续使用原版本。测试缓存 `D:/Cache/QQDigest-WeChatUpdate`。
 
 ## Codex 查阅群聊归档 MCP（2026-12-19）
 

@@ -540,15 +540,20 @@
           banner.textContent = (message || '存储位置已切换，请重启程序后继续') + '。当前内容可以继续查看，变更和自动任务已暂停。';
         }
         function checkStorageHandoff() {
-          fetch('/api/runtime-state').then(function(response) {
+          var checkingLogin=window.SessionLogin && SessionLogin.dialog && SessionLogin.dialog.open;
+          fetch('/api/runtime-state',{cache:'no-store'}).then(function(response) {
             if (!response.ok) return null;
             return response.json();
           }).then(function(state) {
             if (state && state.read_only) showStorageHandoff(state.message);
+            if (checkingLogin && state) SessionLogin.restored();
           }).catch(function() {});
         }
         checkStorageHandoff();
         setInterval(checkStorageHandoff, 15000);
+        window.addEventListener('focus',function(){
+          if(window.SessionLogin && SessionLogin.dialog && SessionLogin.dialog.open)checkStorageHandoff();
+        });
       </script>
       {% include "section_navigation.html" %}
       {% include "action_icons.html" %}
@@ -586,23 +591,69 @@
     else if(typeof loadGroups==='function')loadGroups();
   });
   // Reauthenticate in place so unsaved forms and their original revisions survive.
-  var SessionLogin={dialog:null,open:function(){
-    if(!this.dialog){
-      var dialog=document.createElement('dialog');dialog.id='session-login-dialog';dialog.setAttribute('aria-labelledby','session-login-title');
-      dialog.innerHTML='<form><h2 id="session-login-title">登录已过期</h2><p>当前输入已保留。重新登录后，请重试刚才的操作。</p><label for="session-login-password">密码</label><input class="input" id="session-login-password" type="password" autocomplete="current-password" required><p role="status" id="session-login-result"></p><div class="actions"><button class="btn btn-primary" type="submit">重新登录</button><button class="btn" type="button">稍后登录</button></div></form>';
-      document.body.appendChild(dialog);this.dialog=dialog;
-      var field=dialog.querySelector('input'),button=dialog.querySelector('button[type=submit]'),result=dialog.querySelector('[role=status]');
-      dialog.querySelector('button[type=button]').onclick=function(){field.value='';dialog.close();};
-      dialog.addEventListener('cancel',function(){field.value='';});
-      dialog.addEventListener('keydown',function(event){event.stopPropagation();});
-      dialog.querySelector('form').onsubmit=function(event){event.preventDefault();if(button.disabled)return;button.disabled=true;result.textContent='正在登录…';
-        fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({password:field.value}).toString()})
-        .then(function(response){if(!response.ok)throw new Error('密码错误，请重试');field.value='';dialog.close();document.dispatchEvent(new Event('qq-digest-session-restored'));toast('登录已恢复，输入已保留，请重试刚才的操作。');})
-        .catch(function(error){result.textContent=error.message;}).finally(function(){button.disabled=false;});
-      };
+  var SessionLogin={
+    dialog:null,
+    restored:function(){
+      if(!this.dialog || !this.dialog.open)return;
+      this.dialog.close();
+      document.dispatchEvent(new Event('qq-digest-session-restored'));
+      toast('登录已恢复，输入已保留，请重试刚才的操作。');
+    },
+    open:function(){
+      if(!this.dialog){
+        var dialog=document.createElement('dialog');
+        dialog.id='session-login-dialog';
+        dialog.setAttribute('aria-labelledby','session-login-title');
+        dialog.innerHTML=`<form novalidate>
+          <h2 id="session-login-title">请重新登录 QQ Digest</h2>
+          <p id="session-login-hint">当前输入已保留。登录后请重试刚才的操作。</p>
+          <label for="session-login-password">QQ Digest 本地密码</label>
+          <input class="input" id="session-login-password" type="password" autocomplete="current-password" required aria-describedby="session-login-result">
+          <p role="status" id="session-login-result"></p>
+          <div class="actions">
+            <button class="btn btn-primary" type="submit">重新登录</button>
+            <button class="btn" type="button">稍后登录</button>
+          </div>
+        </form>`;
+        document.body.appendChild(dialog);
+        this.dialog=dialog;
+        var field=dialog.querySelector('input'),button=dialog.querySelector('button[type=submit]'),result=dialog.querySelector('[role=status]');
+        if(window.qqDesktopPage && window.parent.pywebview){
+          dialog.querySelector('#session-login-hint').textContent='可以双击桌面图标重新打开 QQ Digest，再回到这个窗口。当前输入已保留，登录后请重试刚才的操作。';
+        }
+        dialog.querySelector('button[type=button]').onclick=function(){dialog.close();};
+        dialog.addEventListener('close',function(){field.value='';result.textContent='';});
+        dialog.addEventListener('keydown',function(event){event.stopPropagation();});
+        dialog.querySelector('form').onsubmit=async function(event){
+          event.preventDefault();
+          if(button.disabled)return;
+          if(!field.value){
+            result.textContent='请输入 QQ Digest 本地密码，无需填写 QQ 或微信密码。';
+            field.focus();
+            return;
+          }
+          button.disabled=true;
+          result.textContent='正在登录…';
+          try{
+            var response=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({password:field.value}).toString()});
+            if(response.status===401){
+              result.textContent='QQ Digest 本地密码错误，请重试。';
+              field.select();
+            }else if(response.ok){
+              SessionLogin.restored();
+            }else{
+              result.textContent='登录失败，请稍后重试。';
+            }
+          }catch(error){
+            result.textContent='无法连接本地服务，请确认 QQ Digest 正在运行。';
+          }finally{button.disabled=false;}
+        };
+      }
+      if(this.dialog.open)return;
+      this.dialog.showModal();
+      this.dialog.querySelector('input').focus();
     }
-    if(!this.dialog.open)this.dialog.showModal();this.dialog.querySelector('input').focus();
-  }};
+  };
 
   // Existing overlays share only accessibility behavior; business state stays in each page.
   (function(){
@@ -630,7 +681,12 @@
     new MutationObserver(sync).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open'],childList:true});sync();
   })();
 </script>
-<style>#session-login-dialog{width:min(420px,calc(100vw - 32px));border:1px solid var(--border);border-radius:12px;padding:24px;background:var(--surface);color:var(--text)}#session-login-dialog::backdrop{background:rgb(20 32 27 / .4)}</style>
+<style>#session-login-dialog{width:min(420px,calc(100vw - 32px));border:1px solid var(--border);border-radius:12px;padding:24px;background:var(--surface);color:var(--text)}#session-login-dialog::backdrop{background:rgb(20 32 27 / .4)}
+#session-login-title{margin:0 0 12px;font-size:20px}
+#session-login-hint{margin:0 0 18px;line-height:1.65}
+#session-login-result{margin:8px 0 14px;font-size:13px;line-height:1.5}
+#session-login-dialog .actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+</style>
 <style id="image-viewer-style">
   #image-viewer{border:0;padding:0;background:transparent;color:#fff;max-width:calc(100vw - 32px);max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);overflow:visible}
   #image-viewer::backdrop{background:rgb(10 17 25 / .86)}

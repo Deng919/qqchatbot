@@ -202,7 +202,11 @@ D:\CodexTools\python\Scripts\qq-digest.exe backfill --config-path config/config.
 
 ### Windows 桌面版
 
-当前源码构建的桌面版在独立窗口中显示现有界面，启动时自动建立本机会话，直接进入摘要页。浏览器访问仍需密码登录；已发布的旧安装包需更新后才有此行为。开发环境可运行：
+桌面版启动时自动建立本机会话，直接进入摘要页。2026-12-19 DesktopLogin 版起，不同配置文件的桌面窗口分别保存登录状态。升级后首次打开使用新的浏览器缓存，主题等界面偏好可能需要重选，原归档和配置保留。
+
+遇到「请重新登录 QQ Digest」时，可双击桌面快捷方式再打开一次，回到相同配置的新版原窗口即可检查登录状态。也可以在弹窗输入安装时设置的 QQ Digest 本地密码。普通浏览器仍需用本地密码登录。恢复后保留当前输入，需手动重试更新、保存等操作，避免重复提交。
+
+开发环境可运行：
 
 ```powershell
 D:\CodexTools\python\Scripts\python.exe -m pip install -e ".[desktop,desktop-build]"

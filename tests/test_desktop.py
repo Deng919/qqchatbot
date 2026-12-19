@@ -7,6 +7,22 @@ import pytest
 from qq_digest.desktop import DesktopService, config_signature, matching_service, resolve_config_path, show_window
 
 
+def test_webview_storage_is_stable_per_configuration(tmp_path, monkeypatch):
+    from qq_digest import desktop
+
+    monkeypatch.setattr(desktop, 'cache_root', lambda: tmp_path / 'cache')
+    first = tmp_path / 'primary' / 'config.yaml'
+    second = tmp_path / 'check' / 'config.yaml'
+    for config in (first, second):
+        config.parent.mkdir()
+        config.write_text("web: {}", encoding="utf-8")
+    profile = desktop.webview_storage_path(first)
+    assert profile != desktop.webview_storage_path(second)
+    assert profile.parent == tmp_path / 'cache' / 'WebView2Profiles'
+    first.write_text("web: {port: 8766}", encoding="utf-8")
+    assert desktop.webview_storage_path(second.parent / '..' / 'primary' / first.name) == profile
+
+
 def test_desktop_reads_external_configuration_without_moving_data(tmp_path):
     config = tmp_path / "project" / "config" / "config.yaml"
     config.parent.mkdir(parents=True)

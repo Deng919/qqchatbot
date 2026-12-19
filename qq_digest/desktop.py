@@ -28,7 +28,7 @@ from .web.app import create_app
 
 from .distribution import is_public_distribution
 
-DESKTOP_BACKEND_ID = "2026-12-19-wechat-update" + ('-cockpit-only' if is_public_distribution() else '')
+DESKTOP_BACKEND_ID = "2026-12-19-desktop-login" + ('-cockpit-only' if is_public_distribution() else '')
 
 
 def resolve_config_path(install_dir: Path) -> Path:
@@ -57,6 +57,13 @@ def service_ready(url: str) -> bool:
             return json.load(response) == {"status": "ok"}
     except (OSError, ValueError, urllib.error.URLError):
         return False
+
+
+def webview_storage_path(config_path: Path) -> Path:
+    # Cookies are shared across localhost ports. Separate installations by their
+    # resolved configuration, keeping the profile stable across edits and upgrades.
+    identity = str(Path(config_path).resolve()).casefold().encode("utf-8")
+    return cache_root() / "WebView2Profiles" / hashlib.sha256(identity).hexdigest()[:24]
 
 
 def config_signature(config_path: Path) -> str:
@@ -241,7 +248,7 @@ def main() -> int:
         from .web.desktop_session import desktop_start_url
         show_window(runtime, gui=webview, bridge=bridge,
                     start_url=desktop_start_url(runtime.url, config.resolve_session_secret()),
-                    storage_path=cache_root() / 'WebView2')
+                    storage_path=webview_storage_path(config_path))
         return 0
     except Exception as exc:
         if len(sys.argv) > 1 and sys.argv[1] in {'--background-sync', '--update-worker', '--update-start', '--update-recover'}:

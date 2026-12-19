@@ -14,8 +14,35 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');cons
  await p.evaluate(()=>QQDesktopNavigation.navigate('/bookmarks'));await p.waitForFunction(()=>location.hash.startsWith('#/bookmarks'));const bookmarks=await active();await bookmarks.waitForFunction(()=>!document.getElementById('bookmarks-list').hasAttribute('aria-busy'));await bookmarks.evaluate(()=>window.liveBookmarkList=document.getElementById('bookmarks-list'));
  await p.evaluate(()=>QQDesktopNavigation.navigate('/search'));await p.waitForFunction(()=>location.hash.startsWith('#/search'));const search=await active();assert.equal(await bookmarks.locator('.bookmark-item').filter({hasText:candidateTitle}).count(),0);await search.evaluate(id=>api('POST','/api/bookmarks',{kind:'resource',candidate_id:id}),candidateId);await p.evaluate(()=>QQDesktopNavigation.navigate('/bookmarks',{reuse:true}));await bookmarks.locator('.bookmark-item').filter({hasText:candidateTitle}).waitFor();assert.ok(await bookmarks.evaluate(()=>liveBookmarkList===document.getElementById('bookmarks-list')));
  // Expired first visits authenticate in the living page, then retry the requested destination.
- await context.clearCookies();await p.evaluate(()=>QQDesktopNavigation.navigate('/groups'));await bookmarks.locator('#session-login-password').waitFor();assert.ok(p.url().includes('/desktop-workspace'));await bookmarks.locator('#session-login-password').fill('navigation-test-password');await bookmarks.locator('#session-login-dialog button[type=submit]').click();await p.waitForFunction(()=>location.hash.startsWith('#/groups'));assert.equal(await p.locator('#desktop-pages').count(),1);
-
+ await context.clearCookies();
+ await p.evaluate(()=>QQDesktopNavigation.navigate('/groups'));
+ const dialog=bookmarks.locator('#session-login-dialog'),password=dialog.getByLabel('QQ Digest 本地密码');
+ await password.waitFor();
+ assert.ok(p.url().includes('/desktop-workspace'));
+ const submit=dialog.getByRole('button',{name:'重新登录',exact:true});
+ await submit.click();
+ await dialog.getByRole('status').filter({hasText:'无需填写 QQ 或微信密码'}).waitFor();
+ await dialog.getByRole('button',{name:'稍后登录'}).click();
+ await dialog.waitFor({state:'hidden'});
+ await p.evaluate(()=>QQDesktopNavigation.navigate('/groups'));
+ await password.fill('incorrect');
+ await submit.click();
+ await dialog.getByRole('status').filter({hasText:'本地密码错误'}).waitFor();
+ await password.fill('navigation-test-password');
+ await submit.click();
+ await p.waitForFunction(()=>location.hash.startsWith('#/groups'));
+ assert.equal(await p.locator('#desktop-pages').count(),1);
+ // A second window can restore login. Only a successful authenticated read dismisses the prompt.
+ const groups=await active();
+ await context.clearCookies();
+ await groups.evaluate(()=>api('GET','/api/runtime-state').catch(()=>{}));
+ const prompt=groups.locator('#session-login-dialog');
+ await prompt.waitFor();
+ await groups.evaluate(()=>checkStorageHandoff());
+ await context.request.post(url+'/login',{form:{password:'navigation-test-password'}});
+ await groups.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await prompt.waitFor({state:'hidden'});
+ assert.ok(p.url().includes('#/groups'));
  // Distinct server templates must keep their identity after the host itself is reloaded.
  const identity=await context.newPage();await identity.goto(url+'/desktop-workspace');await identity.locator('iframe[aria-hidden=false]').waitFor();
  await identity.evaluate(()=>QQDesktopNavigation.navigate('/bookmarks'));await identity.waitForFunction(()=>location.hash.startsWith('#/bookmarks'));
