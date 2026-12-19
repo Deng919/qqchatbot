@@ -500,13 +500,39 @@
                 if (detail && typeof detail === 'object') {
                   detail = data.detail.message;
                 }
-                var error=new Error(detail || ('请求失败（' + response.status + '）'));error.status=response.status;error.detail=data.detail;if(response.status===409&&!options.retryBusy&&!options.silentConflict)toast(error.message,'error');throw error;
+                var error=new Error(detail || ('请求失败（' + response.status + '）'));error.status=response.status;error.detail=data.detail;error.restartRequired=!!data.restart_required;if(response.status===409&&!options.retryBusy&&!options.silentConflict)toast(error.message,'error');throw error;
               }
               if(window.qqDesktopPage&&method!=='GET')window.qqDesktopPage.changed(url,data);
               return data;
             });
           });}
           return request();
+        }
+        async function submitCollection(payload, status) {
+          var until=Date.now()+30*60*1000;
+          var original=status.textContent;
+          var cancel=document.createElement('button');
+          cancel.type='button';
+          cancel.className='btn btn-sm';
+          cancel.textContent='取消等待';
+          while(true){
+            try{
+              return await api('POST','/api/collect/batch',payload,{silentConflict:true});
+            }catch(error){
+              if(error.status!==409 || error.restartRequired)throw error;
+              if(Date.now()>=until)throw new Error('等待已超过 30 分钟，请稍后重试。');
+              status.textContent='其他任务正在使用归档，将自动重试。请保留此页面。 ';
+              status.appendChild(cancel);
+              await new Promise(function(resolve,reject){
+                var timer=setTimeout(resolve,5000);
+                cancel.onclick=function(){
+                  clearTimeout(timer);
+                  reject(new Error('已取消等待。'));
+                };
+              });
+              status.textContent=original;
+            }
+          }
         }
         function showStorageHandoff(message) {
           var banner = document.getElementById('storage-handoff-banner');

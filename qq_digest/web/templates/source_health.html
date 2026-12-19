@@ -4,19 +4,27 @@
   #source-health-banner p,#source-health-dialog p{margin:6px 0;overflow-wrap:anywhere}
   #source-health-dialog{width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 48px);overflow:auto;border:1px solid var(--border);border-radius:12px;padding:24px;background:var(--surface);color:var(--text)}
   #source-health-dialog::backdrop{background:rgb(20 32 27 / .4)}
-  #source-health-dialog .actions{flex-wrap:wrap;margin-top:16px}
+  #source-health-dialog .actions,#source-health-banner .actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px}
+  #source-health-banner .actions{justify-content:flex-start}
+  #source-health-banner-items p:has(+.source-health-import){display:inline;margin-right:10px}
+  .source-health-import{margin:4px 0 6px}
+  #source-health-result{overflow-wrap:anywhere}
   @media(max-width:600px){ #source-health-banner{margin:10px 12px}#source-health-dialog{padding:18px}}
 </style>
 <section id="source-health-banner" role="status" aria-live="polite" aria-label="消息来源读取提醒" hidden>
-  <span>消息来源读取异常，已有归档仍可查看。</span>
+  <span>部分消息来源更新异常，已保存的消息仍可查看。</span>
   <div id="source-health-banner-items"></div>
-  <a class="btn btn-sm" href="/groups">检查来源 / 更新消息</a>
+  <div class="actions">
+    <button type="button" class="btn btn-sm" id="source-health-check">重新检查</button>
+    <a class="btn btn-sm" href="/groups">查看群聊</a>
+    <span id="source-health-result" role="status"></span>
+  </div>
 </section>
 <dialog id="source-health-dialog" aria-labelledby="source-health-title">
   <h2 id="source-health-title">消息来源读取提醒</h2>
   <div id="source-health-dialog-items"></div>
   <p>关闭后可继续查看页面上的读取警示。</p>
-  <div class="actions"><a class="btn btn-primary" href="/groups">检查来源 / 更新消息</a><button class="btn" id="source-health-close" type="button">稍后处理</button></div>
+  <div class="actions"><button class="btn btn-primary" id="source-health-check-dialog" type="button">重新检查</button><a class="btn" href="/groups">查看群聊</a><button class="btn" id="source-health-close" type="button">稍后处理</button></div>
 </dialog>
 <script id="source-health-script">
 (function(){
@@ -40,6 +48,51 @@
     if(navigator.locks&&navigator.locks.request)return navigator.locks.request(lockName,{ifAvailable:true},function(lock){if(lock)return action();}).catch(function(){});
     return Promise.resolve(action());
   }
+  var checking=false;
+  var result=document.getElementById('source-health-result');
+  function report(message,error){
+    result.textContent=message;
+    if(banner.hidden || error)toast(message,error?'error':'success');
+  }
+  async function checkSource(sourceId){
+    if(checking)return;
+    checking=true;
+    if(dialog.open)dialog.close();
+    var check=document.getElementById('source-health-check');
+    check.disabled=true;
+    result.textContent=sourceId?'正在补导微信归档…':'正在检查来源…';
+    try{
+      var inserted=0, failed=0;
+      if(sourceId){
+        var listing=await api('GET','/api/groups');
+        var groups=listing.groups.filter(function(group){
+          return group.enabled && group.group_id<0 && group.wechat_source && group.wechat_source.id===sourceId;
+        });
+        if(!groups.length)throw new Error('该来源已停用或已变更，请重新检查。');
+        for(var group of groups){
+          var range=group.wechat_source;
+          var data=await submitCollection({
+            group_ids:[group.group_id],start:range.start,end:range.end,refresh:false,dry_run:false
+          },result);
+          inserted+=data.totals.inserted;
+          failed+=data.totals.failed;
+        }
+      }
+      if(inFlight)await inFlight;
+      var verified=await refresh();
+      if(typeof loadGroups==='function')loadGroups();
+      var prefix=sourceId?'微信归档新增 '+inserted+' 条。':'';
+      if(failed)prefix+=failed+' 个群补导失败，请在群聊页查看。';
+      if(!verified || !Array.isArray(verified.sources)){report(prefix+'暂时无法确认来源状态，请重试。',true);return;}
+      var selected=sourceId?verified.sources.filter(function(s){return s.id===sourceId;}):verified.sources;
+      var healthy=selected.length && selected.every(function(s){return s.state==='ok';});
+      var state=healthy?'来源正常。':selected.some(function(s){return s.state==='unavailable';})
+        ?'来源仍有异常。':'来源状态待确认。';
+      banner.hidden=!issues.length && !unknownSources.length;
+      report(prefix+state,!!failed);
+    }catch(error){report(error.message || '操作失败，请重试。',true);}
+    finally{checking=false;check.disabled=false;}
+  }
   function fill(target,items){
     target.replaceChildren();
     items.forEach(function(item){
@@ -47,6 +100,16 @@
       var time=item.last_success_at?new Date(item.last_success_at).toLocaleString('zh-CN'):'暂无可验证记录';
       line.textContent=item.label+'：'+item.title+'。最后成功读取：'+time+'。'+item.advice;
       target.appendChild(line);
+      if(item.platform==='wechat' && item.category==='stale'){
+        var button=document.createElement('button');
+        button.type='button';button.className='btn btn-sm source-health-import';
+        button.textContent='补导微信归档';
+        button.addEventListener('click',async function(){
+          button.disabled=true;
+          try{await checkSource(item.source_id);}finally{button.disabled=false;}
+        });
+        target.appendChild(button);
+      }
     });
   }
   function alertOnce(){
@@ -82,14 +145,17 @@
         var acknowledged=seen();
         unknownSources=(Array.isArray(data.sources)?data.sources:[]).filter(function(source){return source&&typeof source.id==='string'&&source.state==='unknown'&&acknowledged.some(function(id){return id.startsWith(source.id+':');});});
         var warnings=issues.concat(unknownSources.map(function(source){return {label:source.label||'消息来源',title:'读取状态未知',last_success_at:null,advice:'来源心跳当前不可用，上次故障的恢复尚未确认。请检查来源。'};}));
-        fill(document.getElementById('source-health-banner-items'),warnings);banner.hidden=!warnings.length;
+        fill(document.getElementById('source-health-banner-items'),warnings);banner.hidden=!warnings.length && !checking;
         // Refresh an open notice too, so recovered categories disappear promptly.
         if(dialog.open)fill(document.getElementById('source-health-dialog-items'),issues);
-        return alertOnce();
+        if(!checking)result.textContent='';
+        return alertOnce().then(function(){return data;});
       }).catch(function(){}) // Transport failure is not a source-reading diagnosis.
       .finally(function(){clearTimeout(timeout);inFlight=null;});
     return inFlight;
   }
+  document.getElementById('source-health-check').addEventListener('click',function(){checkSource();});
+  document.getElementById('source-health-check-dialog').addEventListener('click',function(){checkSource();});
   document.getElementById('source-health-close').addEventListener('click',function(){dialog.close();});
   dialog.addEventListener('keydown',function(event){event.stopPropagation();});
   document.addEventListener('qq-digest-session-restored',refresh);
@@ -102,4 +168,3 @@
   refresh();setInterval(refresh,60000);
 })();
 </script>
-

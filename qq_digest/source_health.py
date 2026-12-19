@@ -15,7 +15,7 @@ _DETAILS = {
     'keys_unavailable': ('解密材料不可用', '检查本地来源和已授权的解密材料，再到群聊页更新消息。'),
     'format_incompatible': ('读取格式不兼容', '检查读取适配规则与本地数据库格式，再更新消息。'),
     'paused': ('来源采集已暂停', '检查来源采集器的暂停状态及绑定配置，恢复后再更新消息。'),
-    'stale': ('来源心跳已过期', '检查来源采集器是否正常运行；Digest 导入旧归档不会恢复源采集。'),
+    'stale': ('采集端长时间未更新', '可补导本机记录。新消息需等待微信来源恢复。'),
     'other': ('来源暂不可用', '检查本地来源的可用状态与读取设置，再到群聊页更新消息。'),
 }
 _SUCCESS = {'active', 'manual_repair_completed'}
@@ -132,6 +132,26 @@ def _wechat_status(path, now):
     return None, last_success
 
 
+def _wechat_source_id(status_path):
+    return 'wechat-' + hashlib.sha256(str(status_path).casefold().encode()).hexdigest()[:24]
+
+
+def wechat_source_states(config):
+    now = datetime.now(timezone.utc)
+    states = {}
+    result = {}
+    for source in getattr(config, 'wechat_sources', ()):
+        path = Path(source.archive_path).resolve().parent / 'status.json'
+        if path not in states:
+            category, latest = _wechat_status(path, now)
+            states[path] = {
+                'id': _wechat_source_id(path),
+                'state': category or ('ok' if latest else 'unknown'),
+            }
+        result[source.group_id] = states[path]
+    return result
+
+
 def source_health(archive, config, *, now=None):
     """Summarize enabled configured sources without changing database state."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -156,8 +176,7 @@ def source_health(archive, config, *, now=None):
         wechat_paths.setdefault(path, []).append(by_id[source.group_id])
     for path, groups in wechat_paths.items():
         # Opaque stable source identity; never expose configuration source keys.
-        opaque = hashlib.sha256(str(path).casefold().encode()).hexdigest()[:24]
-        sources.append(('wechat-' + opaque, 'wechat', '微信', groups, path))
+        sources.append((_wechat_source_id(path), 'wechat', '微信', groups, path))
     for source_id, platform, label, groups, status_path in sources:
         successes = [_time(row['last_success_at']) for row in groups]
         latest = max((value for value in successes if value), default=None)

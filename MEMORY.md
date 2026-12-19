@@ -2,6 +2,13 @@
 
 最后更新：2026-12-19。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
 
+## 微信来源停更与更新等待（2026-12-19）
+
+- 原提示操作只跳转群聊页。微信最近同步游标可能晚于来源最后更新，原群聊页按游标预填日期会漏掉上游补写的消息。当前可在提示条或弹窗重新检查、按来源补导已启用微信群。群聊页区分来源停更、上次导入和最新消息，微信更新按归档时区和每群回查天数预填。补导复用现有批量采集，按来源及群号限定范围，仅导入已有归档。状态仍由上游实际心跳决定。未恢复上游微信采集端。
+- `source_health.py`、`web/app.py` 和 `group_batch.py` 提供来源状态、来源标识和日期。页面见 `source_health.html`、`groups.html`、`group_details.html`、`collect.html`。归档被其他任务占用时，`base.html` 中的提交逻辑保留更新参数，等待期间可取消，每 5 秒重试，最多 30 分钟。登录失效、需重启或非冲突错误不会自动重试。
+- 本轮来源、微信、批量更新、Web、定时任务等 pytest 197 项通过。增加等待逻辑后复测来源、群采集、桌面与存储等 139 项通过，两批有重叠。Node 批量反馈、群更新范围、摘要启动检查通过。独立 Chromium 合成数据验证日报冲突、取消、解锁重试、迟到消息补导、重复去重及心跳恢复。实际本机仅只读比对微信来源与归档，未发现窗口内未导入的记录。未运行完整测试集。
+- 当前桌面入口 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-19-WeChatUpdate-Release/QQDigestDesktop.exe`。已验证清单、隔离启动、模板、设置与原配置引用，后台更新项已迁移，BackgroundSync 版保留回退。已开窗口继续使用原版本。测试缓存 `D:/Cache/QQDigest-WeChatUpdate`。
+
 ## Codex 查阅群聊归档 MCP（2026-12-19）
 
 - `qq_digest/archive_mcp.py` 提供独立的本机 stdio MCP。三个只读工具可列群、按关键词和日期查消息、按群及消息 ID 核对原文与同群前后文。通过 SQLite `mode=ro` 和 `query_only` 读取已归档 QQ 和微信数据。支持单群单日浏览。附件只返回归档元信息。当前归档署名以消息自身保存的来源字段为准。
@@ -12,7 +19,7 @@
 
 - 用户要求登录后自动收集消息，主界面按需打开。本机已启用当前用户 Windows Run 项 `QQDigestMessageSync`，主窗口项 `QQDigestDesktop` 保持关闭。入口在「设置 → 自动运行 → 开机自启」。后台与主窗口独立，开关即时生效。新安装不预先登记启动项。
 - `qq_digest/desktop.py` 在启动 WebView 前将 `--background-sync` 分派给 `background_sync.py`。命名事件防重复进程。每 20 秒检查注册状态、当前启动配置、自动采集授权与到期时间，默认 10 分钟同步一次。与前台共用活动锁和归档任务时间，沿用原增量采集，不启动网页、摘要或通知。停用后允许当前同步完成。首次设置期间暂停。状态接口实时读取共享任务。版本切换时协议 2 及以上迁移后台项，回退旧版移除该项以免意外打开窗口。
-- 当前桌面入口 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-19-BackgroundSync-Release/QQDigestDesktop.exe`。已验证发行清单、原配置引用、图标及 `D:/Cache/QQDigestDesktop/updates/registry.json`，保留 Switch 版回退。实际后台单独运行，无可见窗口、无监听端口，首次增量同步成功，重复启动自动退出。已核对登录启动项，未注销或重启 Windows 实测。
+- 当时桌面入口 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-19-BackgroundSync-Release/QQDigestDesktop.exe`。已验证发行清单、原配置引用、图标及 `D:/Cache/QQDigestDesktop/updates/registry.json`，保留 Switch 版回退。实际后台单独运行，无可见窗口、无监听端口，首次增量同步成功，重复启动自动退出。已核对登录启动项，未注销或重启 Windows 实测。
 - 本轮 pytest 覆盖后台、桌面、版本切换、同步、存储交接、Web 与设置分类，246 项通过，1 项因无法创建符号链接跳过。补充定时循环模拟后单跑 `tests/test_background_sync.py` 9 项通过，含前述重叠项，模拟时钟验证第 0、10、20 分钟各触发一次。隔离发行包检查和独立 Chromium 合成设置页开关保存、刷新验证通过。未跑全量。测试和打包缓存位于 `D:/Cache/QQDigest-BackgroundSync`。
 
 ## QQ 群头像与开关辨识度（2026-12-15）

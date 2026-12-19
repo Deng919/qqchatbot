@@ -62,6 +62,16 @@ var discoveredBatchGroups=[];
       : group.sync_status === 'report_collection_completed' ? '摘要范围已采集，待完整同步'
       : group.sync_status === 'manual_repair_completed' ? '补采完成' : group.sync_status === 'never_synced' ? '未同步' : '正常';
     var badge = failed || group.suspected_gap ? 'badge-red' : group.source_has_newer_messages || group.sync_status === 'never_synced' ? 'badge-orange' : 'badge-green';
+    if(group.wechat_source && !failed) {
+      var state=group.wechat_source.state;
+      if(state!=='ok') {
+        label=state==='stale'?'微信来源停更':state==='unknown'?'微信来源状态未知':'微信来源异常';
+        badge='badge-orange';
+      }
+      return '<span class="badge ' + badge + '">' + label + '</span><br>'
+        + '<span class="header-meta">最新消息：' + escapeHtml(group.latest_message_at || '暂无记录') + '</span>'
+        + '<br><span class="header-meta">上次导入：' + escapeHtml(group.last_success_at || '尚无记录') + '</span>';
+    }
     return '<span class="badge ' + badge + '">' + label + '</span><br>'
       + '<span class="header-meta">最近成功：' + escapeHtml(group.last_success_at || '尚无记录') + '</span>'
       + (group.last_sync && group.last_sync !== '未同步' ? '<br><span class="header-meta">自动同步至：' + escapeHtml(group.last_sync) + '</span>' : '')

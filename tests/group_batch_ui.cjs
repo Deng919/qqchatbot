@@ -60,3 +60,37 @@ test('rendered retry freezes submitted dates, group ids and preview mode',()=>{
   assert.equal(received.start,payload.start);assert.equal(received.end,payload.end);
   assert.equal(received.dry_run,true);
 });
+
+const base=fs.readFileSync(__dirname+'/../qq_digest/web/templates/base.html','utf8');
+const submitCode=base.slice(base.indexOf('async function submitCollection('),base.indexOf('function showStorageHandoff('));
+
+test('busy collection keeps its scope, allows cancellation and stops at storage handoff',async()=>{
+  const frozen={group_ids:[-7],start:'2026-12-01',end:'2026-12-19',refresh:false};
+  for(const scenario of ['release','cancel','restart','offline']){
+    const calls=[];
+    let button;
+    const status={textContent:'updating',appendChild(node){button=node;}};
+    const scope={
+      document:{createElement:()=>({})},clearTimeout(){},
+      setTimeout(resolve){queueMicrotask(()=>scenario==='cancel'?button.onclick():resolve());},
+      async api(method,url,body){
+        calls.push(JSON.stringify(body));
+        if(calls.length===1)throw Object.assign(new Error(scenario),{
+          status:scenario==='offline'?500:409,restartRequired:scenario==='restart'
+        });
+        return {saved:true};
+      }
+    };
+    vm.createContext(scope);
+    vm.runInContext(submitCode,scope);
+    const pending=scope.submitCollection(frozen,status);
+    if(scenario==='release'){
+      assert.equal((await pending).saved,true);
+      assert.equal(calls.length,2);
+      assert.equal(calls[0],calls[1]);
+    }else{
+      await assert.rejects(pending,scenario==='cancel'?/取消等待/:new RegExp(scenario));
+      assert.equal(calls.length,1);
+    }
+  }
+});

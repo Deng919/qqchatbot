@@ -36,7 +36,7 @@
   <button class="btn btn-primary toolbar-action" id="collect-action" onclick="collectMessages()">更新消息</button>
 </section>
 <details class="collection-maintenance"><summary>维护操作</summary><div class="actions"><button class="btn" id="check-gaps" onclick="checkGaps()">检查缺口</button><button class="btn" id="btn-refresh" onclick="refreshDatabase()">刷新数据库</button></div></details>
-<p class="header-meta">更新时需保持 QQ 运行。</p>
+<p class="header-meta">更新 QQ 群时请保持 QQ 运行。微信群从本机归档导入，补导范围由上面的日期决定。</p>
 <p class="group-result" id="collect-operation-result" role="status" hidden></p>
 <section class="card">
   <div class="card-header">更新结果 <span id="collect-count" class="header-meta"></span></div>
@@ -143,7 +143,7 @@
       d.groups.forEach(function(g) {
         var o = document.createElement('option');
         o.value = g.group_id;
-        o.textContent = g.name + ' (' + g.group_id + ')';
+        o.textContent = g.name + (g.group_id < 0 ? '（微信）' : ' (' + g.group_id + ')');
         sel.appendChild(o);
       });
     }).catch(function(e) {
@@ -160,7 +160,13 @@
     if(collectBusy)return;
     var payload;try{payload=retry||{group_ids:GroupSelector.value(document.getElementById('collect-group')),start:document.getElementById('collect-start').value,end:document.getElementById('collect-end').value,refresh:true,dry_run:!!dryRun};if(!payload.group_ids||!payload.group_ids.length)throw new Error('请选择群聊');if(!payload.start||!payload.end||payload.start>payload.end)throw new Error('请选择有效日期范围');}catch(e){toast(e.message,'error');return;}
     collectSnapshot=JSON.parse(JSON.stringify(payload));collectControls(true);var status=document.getElementById('collect-operation-result');status.hidden=false;status.textContent=(payload.dry_run?'正在检查':'正在更新')+' '+payload.group_ids.length+' 个群 · '+payload.start+' 至 '+payload.end;document.getElementById('collect-next').hidden=true;document.getElementById('collect-results').textContent='处理中…';
-    return api('POST','/api/collect/batch',payload).then(function(data){status.textContent=(payload.dry_run?'检查':'更新')+'完成 · '+payload.start+' 至 '+payload.end;renderGroupBatchFeedback(document.getElementById('collect-results'),data,payload,function(next){runCollectBatch(next.dry_run,next);});document.getElementById('collect-count').textContent='本次选择 '+payload.group_ids.length+' 个群';
+    return submitCollection(collectSnapshot,status).then(function(data){
+      var unavailable=data.results.some(function(row){return row.wechat_source_state && row.wechat_source_state!=='ok';});
+      var outcome=data.totals.failed?'有 '+data.totals.failed+' 个群失败':payload.dry_run?'检查完成':'归档新增 '+data.totals.inserted+' 条';
+      status.textContent=outcome+' · '+payload.start+' 至 '+payload.end+
+        (unavailable?'。微信来源尚未确认恢复，结果仅覆盖本机已有归档。':'');
+      if(window.qqSourceHealth)window.qqSourceHealth.refresh();
+      renderGroupBatchFeedback(document.getElementById('collect-results'),data,payload,function(next){runCollectBatch(next.dry_run,next);});document.getElementById('collect-count').textContent='本次选择 '+payload.group_ids.length+' 个群';
       var host=document.getElementById('collect-next');host.textContent='';if(!payload.dry_run){[['查看已保存消息','/search'],['查看或生成摘要','/reports']].forEach(function(pair){var p=new URLSearchParams({date_from:payload.start,date_to:payload.end});if(pair[1]==='/search')p.set('browse','1');GroupSelector.appendParams(p,payload.group_ids);var link=document.createElement('a');link.className='btn btn-sm';link.textContent=pair[0];link.href=pair[1]+'?'+p;host.appendChild(link);});host.hidden=false;}
       else if((data.results||[]).some(function(row){return (row.missing_days||[]).length;})){params.set('repair','1');document.getElementById('repair-hint').hidden=false;}
     }).catch(function(e){status.textContent=e.message;document.getElementById('collect-results').textContent='本次未完成，可重试。';}).finally(function(){collectControls(false);});

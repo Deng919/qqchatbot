@@ -7,7 +7,7 @@ import json
 import os
 import sqlite3
 from dataclasses import asdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlencode
 from zoneinfo import ZoneInfo
@@ -22,6 +22,7 @@ from typing import Literal
 
 from ..archive import Archive, IngestResult
 from ..sender_identity import sender_fields
+from ..source_health import wechat_source_states
 from ..group_avatars import cached_avatar, qq_groups, refresh_avatars
 from ..ai.client import AIError
 from ..candidates import CandidateService
@@ -858,6 +859,9 @@ def create_app(
     async def api_groups(request: Request, scope: Literal['all', 'summary'] = 'all'):
         require_login(request)
         ar = _archive(request)
+        cfg = _config(request)
+        sources = await asyncio.to_thread(wechat_source_states, cfg)
+        today = datetime.now(ZoneInfo(cfg.summary.timezone)).date() if sources else None
         result = []
         for g in (ar.summary_groups() if scope == 'summary' else ar.all_groups()):
             stats = ar.connection.execute(
@@ -893,6 +897,14 @@ def create_app(
                 "last_sync_attempt": _utc(sync["updated_at"]) if sync else None,
                 "last_success_at": _utc(sync["last_success_at"]) if sync and sync["last_success_at"] else None,
             })
+            if g.group_id in sources:
+                # Imports may succeed for weeks while the upstream archive is frozen.
+                # Use the configured lookback for late records, never the import cursor.
+                result[-1]["wechat_source"] = {
+                    **sources[g.group_id],
+                    "start": (today - timedelta(days=g.collection_window_days - 1)).isoformat(),
+                    "end": today.isoformat(),
+                }
         return {"groups": result}
 
     @app.get("/api/groups/stats")

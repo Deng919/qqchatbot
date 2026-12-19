@@ -196,6 +196,42 @@ def test_fresh_zero_batch_wechat_heartbeat_clears_stale_and_allows_recurrence(fi
     assert health(fixture)['issues'][0]['id'] == old_id
 
 
+def test_wechat_reimport_covers_late_messages_even_after_recent_sync(fixture):
+    from datetime import timedelta
+    import sqlite3
+    from zoneinfo import ZoneInfo
+    from tests.test_wechat_collector import source_fixture
+    from qq_digest.collector.wechat import bind_wechat_sources
+
+    archive, config, client = fixture
+    source = source_fixture(config.data_dir)
+    config.wechat_sources = [source]
+    bind_wechat_sources(archive, [source])
+    now = datetime.now(timezone.utc)
+    with sqlite3.connect(source.archive_path) as db:
+        db.execute('UPDATE archive_messages SET create_time=?', (int((now-timedelta(days=12)).timestamp()),))
+    status = config.data_dir / 'status.json'
+    status.write_text(json.dumps({'state': 'running', 'updated_at': OLD}))
+    archive.mark_sync(group_id=source.group_id, last_timestamp=now)
+    group = next(row for row in client.get('/api/groups').json()['groups'] if row['group_id'] == source.group_id)
+    window = group['wechat_source']
+    today = now.astimezone(ZoneInfo(config.summary.timezone)).date()
+    assert window['start'] == (today - timedelta(days=29)).isoformat()
+    assert window['end'] == today.isoformat()
+    assert window['state'] == 'stale'
+    assert window['id'] == client.get('/api/source-health').json()['issues'][0]['source_id']
+    payload = dict(group_ids=[source.group_id], start=window['start'], end=window['end'], refresh=False)
+    for expected in (2, 0):
+        response = client.post('/api/collect/batch', json=payload)
+        assert response.status_code == 200
+        assert response.json()['totals']['inserted'] == expected
+        assert response.json()['results'][0]['wechat_source_state'] == 'stale'
+        assert client.get('/api/source-health').json()['issues'][0]['category'] == 'stale'
+    assert archive.count_messages(123) == 0
+    status.write_text(json.dumps({'state': 'idle', 'updated_at': now.isoformat()}))
+    assert client.get('/api/source-health').json()['issues'] == []
+
+
 def test_corrupt_status_is_isolated_and_source_file_not_written(fixture):
     source = wechat(fixture)
     path = source.archive_path.parent / 'status.json'

@@ -47,7 +47,14 @@
   var selectedGroupId=null,groupSaveBusy=false,groupOriginal=null;
   function groupResult(message,error,id){var node=document.getElementById(id||'group-result');node.textContent=message;node.hidden=false;node.toggleAttribute('data-error',!!error);}
   function groupDate(date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');}
-  function updateUrl(group){var end=new Date(),start=new Date();start.setDate(start.getDate()-((group.collection_window_days||30)-1));var cursor=group.last_sync&&group.last_sync!=='未同步'?new Date(group.last_sync):null;if(cursor&&!Number.isNaN(cursor.getTime())&&cursor<end)start=cursor;return '/collect?'+new URLSearchParams({group_id:group.group_id,start:groupDate(start),end:groupDate(end),update:'1'}).toString();}
+  function updateUrl(group) {
+    var end=new Date(), start=new Date();
+    start.setDate(start.getDate()-((group.collection_window_days||30)-1));
+    var cursor=group.last_sync && group.last_sync!=='未同步' ? new Date(group.last_sync) : null;
+    if(group.group_id>0 && cursor && cursor<end) start=cursor;
+    var range=group.wechat_source || {start:groupDate(start),end:groupDate(end)};
+    return '/collect?'+new URLSearchParams({group_id:group.group_id,start:range.start,end:range.end,update:'1'});
+  }
   function openAddGroups(){document.getElementById('discover-card').hidden=false;document.getElementById('discover-card').scrollIntoView({block:'start',behavior:'instant'});document.getElementById('discover-btn').focus();}
   function groupDetailValues(){
     var values={daily_summary:document.getElementById('group-daily').checked,category:document.getElementById('group-category').value,keywords:Array.from(new Set(document.getElementById('group-keywords').value.split(/[,，]/).map(function(value){return value.trim();}).filter(Boolean))),collection_window_days:Number(document.getElementById('group-window').value),important_candidates:document.getElementById('group-knowledge').checked};

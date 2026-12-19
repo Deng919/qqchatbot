@@ -8,6 +8,7 @@ from datetime import datetime
 from .archive import Archive
 from .collector.ntqq import NTQQCollector
 from .group_selection import normalize_group_selection
+from .source_health import wechat_source_states
 
 
 def require_existing_groups(archive, group_ids):
@@ -124,6 +125,11 @@ def collect_batch(*, config, group_ids, start: datetime, end: datetime,
                 warning = ' '.join(str(exc).split())[:300] or type(exc).__name__
                 for result in results:
                     if result['status']=='success': result['attachment_warning'] = warning
+        if any(gid < 0 for gid in ids):
+            states = wechat_source_states(config)
+            for row in results:
+                if row['group_id'] in states:
+                    row['wechat_source_state'] = states[row['group_id']]['state']
         return {'results':results, 'totals':batch_totals(results)}
     finally:
         archive.close()
