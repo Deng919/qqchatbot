@@ -75,13 +75,13 @@ def finalize_release(release: Path, config: Path, *, public=False, version='0.2.
     if public:
         for source, name in [(PROJECT / 'LICENSE', 'LICENSE.txt'), (PROJECT / 'docs' / 'PUBLIC_BETA.md', '使用说明.md')]:
             shutil.copyfile(source, release / name)
-        write_release(release, version, DESKTOP_BACKEND_ID + '-cockpit-only', compatibility='archive-2026-10-06-deepseek-only')
+        write_release(release, version, DESKTOP_BACKEND_ID + '-cockpit-only', compatibility='archive-2026-10-06-deepseek-only', worker_protocol=2)
         return
     (release / "launcher.json").write_text(
         json.dumps({"config_path": str(config)}, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    write_release(release, release.name, DESKTOP_BACKEND_ID)
+    write_release(release, release.name, DESKTOP_BACKEND_ID, worker_protocol=2)
     ReleaseRegistry(Path(r'D:\Apps'), STATE_DIR).register(release)
 
 

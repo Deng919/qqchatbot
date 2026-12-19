@@ -164,6 +164,7 @@ class WindowsRuntime:
         import pythoncom
         import win32com.client
         from win32com.shell import shell, shellcon
+        from . import background_sync
         from .desktop_settings import auto_start_enabled, set_auto_start
         pythoncom.CoInitialize()
         changed = []
@@ -184,6 +185,14 @@ class WindowsRuntime:
                     changed.append((shortcut, previous))
             if auto_start_enabled(source_exe) or auto_start_enabled(other_exe):
                 set_auto_start(target_exe, True)
+            for exe in (source_exe, other_exe):
+                if background_sync.registered(exe):
+                    # Older builds treat unknown arguments as a normal window launch.
+                    if target['worker_protocol'] >= 2:
+                        background_sync.set_enabled(target_exe, True)
+                    else:
+                        background_sync.set_enabled(exe, False)
+                    break
         except Exception:
             for shortcut, previous in reversed(changed):
                 shortcut.TargetPath, shortcut.WorkingDirectory, shortcut.IconLocation = previous

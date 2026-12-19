@@ -313,22 +313,6 @@ def create_app(
         "last_run_at": "",
         "last_result": None,
     }
-    if config is not None:
-        latest_sync_job = archive.connection.execute(
-            """
-            SELECT status, finished_at, error
-            FROM jobs
-            WHERE job_type='message_sync'
-            ORDER BY job_id DESC
-            LIMIT 1
-            """
-        ).fetchone()
-        if latest_sync_job:
-            sync_scheduler_state["last_run_at"] = _utc(latest_sync_job["finished_at"])
-            sync_scheduler_state["last_result"] = {
-                "success": latest_sync_job["status"] == "success",
-                "error": latest_sync_job["error"] or "",
-            }
 
     def _run_daily_task(
         cfg, run_at: datetime | None = None, retry_of_job_id: int | None = None
@@ -693,6 +677,16 @@ def create_app(
     async def desktop_export(request: Request, payload: ReportExportPayload):
         bridge = _desktop_bridge(request)
         return await guarded_to_thread(bridge.export_reports, payload.destination, payload.format)
+
+    @app.post("/api/desktop-settings/background-sync")
+    async def desktop_background_sync(request: Request, payload: AutoStartPayload):
+        bridge = _desktop_bridge(request)
+        try:
+            return await guarded_to_thread(bridge.set_background_sync, payload.enabled)
+        except OperationBusy as exc:
+            raise HTTPException(409, detail=str(exc)) from exc
+        except (ValueError, OSError) as exc:
+            raise HTTPException(400, detail="无法设置后台更新，请检查桌面版安装位置和启动权限") from exc
 
     @app.post("/api/desktop-settings/auto-start")
     async def desktop_auto_start(request: Request, payload: AutoStartPayload):
@@ -1222,8 +1216,15 @@ def create_app(
     async def api_scheduler(request: Request):
         require_login(request)
         cfg = _config(request)
-        tz = ZoneInfo(cfg.summary.timezone) if cfg else ZoneInfo("Asia/Shanghai")
-        now = datetime.now(tz)
+        from ..background_sync import latest_sync, is_recent
+        job = latest_sync(_archive(request).connection) if cfg else None
+        collecting = sync_scheduler_state["running"]
+        last_run = sync_scheduler_state["last_run_at"]
+        last_result = sync_scheduler_state["last_result"]
+        if job:
+            collecting = collecting or (job["status"] == "running" and is_recent(job, cfg))
+            last_run = _utc(job["finished_at"] or job["started_at"])
+            last_result = {"success": job["status"] == "success", "error": job["error"] or ""}
         return {
             "enabled": bool(cfg and not setup_in_progress(cfg) and feature_service.enabled('auto_daily')),
             "setup_paused": setup_in_progress(cfg),
@@ -1236,9 +1237,9 @@ def create_app(
             "collection": {
                 "enabled": bool(cfg and not setup_in_progress(cfg) and cfg.collection.enabled and (cfg.ntqq.enabled or cfg.wechat_sources) and feature_service.enabled('auto_collection')),
                 "interval_minutes": cfg.collection.interval_minutes if cfg else 0,
-                "running": sync_scheduler_state["running"],
-                "last_run_at": sync_scheduler_state["last_run_at"],
-                "last_result": sync_scheduler_state["last_result"],
+                "running": collecting,
+                "last_run_at": last_run,
+                "last_result": last_result,
             },
         }
 

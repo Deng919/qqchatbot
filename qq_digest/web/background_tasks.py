@@ -4,10 +4,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import sys
 from contextlib import asynccontextmanager
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from ..background_sync import due, registered, running
 from ..first_use import setup_in_progress
 from ..scheduler import daily_retry_state, pending_catchup_date, run_at_for_report_date, summary_window
 from .history_inspection import history_inspection_loop
@@ -163,23 +165,25 @@ async def message_sync_loop(config, operations, feature_service, sync_scheduler_
                 and not setup_in_progress(config)
                 and feature_service.enabled('auto_collection')
                 and (config.ntqq.enabled or config.wechat_sources)
+                and not (getattr(sys, 'frozen', False) and registered(sys.executable) and running(sys.executable))
                 and operations.can_start("sync")
             ):
                 from ..sync import run_message_sync
 
                 try:
                     with operations.claim("sync"):
-                        sync_scheduler_state["running"] = True
-                        try:
-                            result = await guarded_to_thread(
-                                run_message_sync, config=config
-                            )
-                            sync_scheduler_state["last_result"] = result.to_dict()
-                            sync_scheduler_state["last_run_at"] = datetime.now(
-                                ZoneInfo(config.summary.timezone)
-                            ).strftime("%Y-%m-%d %H:%M")
-                        finally:
-                            sync_scheduler_state["running"] = False
+                        if due(feature_service.archive.connection, config):
+                            sync_scheduler_state["running"] = True
+                            try:
+                                result = await guarded_to_thread(
+                                    run_message_sync, config=config
+                                )
+                                sync_scheduler_state["last_result"] = result.to_dict()
+                                sync_scheduler_state["last_run_at"] = datetime.now(
+                                    ZoneInfo(config.summary.timezone)
+                                ).strftime("%Y-%m-%d %H:%M")
+                            finally:
+                                sync_scheduler_state["running"] = False
                 except OperationBusy:
                     pass
         except Exception as exc:

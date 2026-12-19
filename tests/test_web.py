@@ -504,6 +504,9 @@ def test_desktop_settings_api_uses_local_bridge_after_login(web_client):
         def export_reports(self, destination, format):
             return {"path": destination, "format": format, "reports": 1, "files": 2, "missing": 0}
 
+        def set_background_sync(self, enabled):
+            return {"background_sync": enabled}
+
         def set_auto_start(self, enabled):
             return {"auto_start": enabled}
 
@@ -528,6 +531,7 @@ def test_desktop_settings_api_uses_local_bridge_after_login(web_client):
         def open_folder(self, kind):
             return {"path": "D:/" + kind}
 
+    assert client.post("/api/desktop-settings/background-sync", json={"enabled": True}).status_code == 401
     assert client.get("/api/desktop-settings").status_code == 401
     client.post("/login", data={"password": "password123"})
     assert client.get("/api/desktop-settings").status_code == 503
@@ -537,6 +541,7 @@ def test_desktop_settings_api_uses_local_bridge_after_login(web_client):
     assert client.post("/api/desktop-settings/migrate", json={"destination": "D:/new"}).json()["restart_required"]
     assert client.post("/api/desktop-settings/export", json={"destination": "D:/exports", "format": "both"}).json()["files"] == 2
     assert client.post("/api/desktop-settings/auto-start", json={"enabled": True}).json()["auto_start"]
+    assert client.post("/api/desktop-settings/background-sync", json={"enabled": True}).json() == {"background_sync": True}
     assert client.post("/api/desktop-settings/backup", json={}).json()["path"].endswith("backup.zip")
     assert client.post("/api/desktop-settings/backup-schedule", json={"schedule": "weekly"}).json()["backup_schedule"] == "weekly"
     assert client.post("/api/desktop-settings/choose-backup", json={}).json()["path"].endswith("backup.zip")
@@ -728,6 +733,20 @@ def test_candidate_html_later_route_keeps_redirect_compatibility(web_client):
     response = client.post(f'/candidates/{candidate_id}/later', follow_redirects=False)
     assert response.status_code == 303 and response.headers['location'] == '/candidates'
     assert client.app.state.candidates.get(candidate_id).status == 'later'
+
+
+def test_scheduler_sees_jobs_written_after_startup(web_client):
+    client, _, _ = web_client
+    client.post('/login', data={'password': 'password123'})
+    writer = Archive.open(client.app.state.config.archive_path)
+    try:
+        job = writer.start_job("message_sync")
+        assert client.get("/api/scheduler").json()["collection"]["running"]
+        writer.finish_job(job, "success")
+        state = client.get("/api/scheduler").json()["collection"]
+        assert not state["running"] and state["last_result"]["success"] and state["last_run_at"]
+    finally:
+        writer.close()
 
 
 def test_scheduler_api_returns_status(web_client):

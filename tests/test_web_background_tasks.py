@@ -204,6 +204,22 @@ def test_daily_handles_admission_race(runtime, monkeypatch):
     assert not runtime.daily['running'] and runtime.daily['last_result'] is None
 
 
+@pytest.mark.parametrize('active_worker', [True, False])
+def test_window_defers_to_worker_or_recent_job(runtime, monkeypatch, active_worker):
+    background = load_background(monkeypatch)
+    monkeypatch.setattr(background.sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(background, 'registered', lambda exe: True)
+    monkeypatch.setattr(background, 'running', lambda exe: active_worker)
+    if not active_worker:
+        job = runtime.archive.start_job('message_sync')
+        runtime.archive.finish_job(job, 'success')
+    monkeypatch.setattr('qq_digest.sync.run_message_sync', lambda **kw: pytest.fail('duplicate sync'))
+    ticks = run_cycles(monkeypatch, background, lambda: background.message_sync_loop(
+        runtime.config, runtime.operations, runtime.features, runtime.sync))
+    assert ticks == [runtime.config.collection.startup_delay_seconds, 600]
+    assert not runtime.sync['running'] and runtime.sync['last_result'] is None
+
+
 def test_sync_reads_live_switch_and_keeps_shared_result(runtime, monkeypatch):
     background = load_background(monkeypatch)
     runtime.features.update({'auto_collection': False}, 0)

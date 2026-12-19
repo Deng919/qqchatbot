@@ -1,13 +1,20 @@
 # chatbot / QQ Digest 项目记忆
 
-最后更新：2026-12-15。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
+最后更新：2026-12-19。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
+
+## 独立后台消息更新（2026-12-19）
+
+- 用户要求登录后自动收集消息，主界面按需打开。本机已启用当前用户 Windows Run 项 `QQDigestMessageSync`，主窗口项 `QQDigestDesktop` 保持关闭。入口在「设置 → 自动运行 → 开机自启」。后台与主窗口独立，开关即时生效。新安装不预先登记启动项。
+- `qq_digest/desktop.py` 在启动 WebView 前将 `--background-sync` 分派给 `background_sync.py`。命名事件防重复进程。每 20 秒检查注册状态、当前启动配置、自动采集授权与到期时间，默认 10 分钟同步一次。与前台共用活动锁和归档任务时间，沿用原增量采集，不启动网页、摘要或通知。停用后允许当前同步完成。首次设置期间暂停。状态接口实时读取共享任务。版本切换时协议 2 及以上迁移后台项，回退旧版移除该项以免意外打开窗口。
+- 当前桌面入口 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-19-BackgroundSync-Release/QQDigestDesktop.exe`。已验证发行清单、原配置引用、图标及 `D:/Cache/QQDigestDesktop/updates/registry.json`，保留 Switch 版回退。实际后台单独运行，无可见窗口、无监听端口，首次增量同步成功，重复启动自动退出。已核对登录启动项，未注销或重启 Windows 实测。
+- 本轮 pytest 覆盖后台、桌面、版本切换、同步、存储交接、Web 与设置分类，246 项通过，1 项因无法创建符号链接跳过。补充定时循环模拟后单跑 `tests/test_background_sync.py` 9 项通过，含前述重叠项，模拟时钟验证第 0、10、20 分钟各触发一次。隔离发行包检查和独立 Chromium 合成设置页开关保存、刷新验证通过。未跑全量。测试和打包缓存位于 `D:/Cache/QQDigest-BackgroundSync`。
 
 ## QQ 群头像与开关辨识度（2026-12-15）
 
 - 已实现本地群头像显示。用户授权本次将已添加的 QQ 群号发给腾讯获取头像，已完成本机缓存和逐图可读性校验。未把聊天内容、群名或备注发给头像服务。后续只在「设置 → 外观 → 更新群头像」显式触发，普通浏览和切换群聊不外发请求。微信不走 QQ 服务。系统 QQ 缓存文件名与群号未建立可靠映射，未采用时间或顺序猜测。
 - `qq_digest/group_avatars.py` 按当前账号或归档路径与群号划分缓存，禁止重定向，限制体积和尺寸，校验并重编码后原子替换，失败保留旧图。登录后 `/api/groups/{group_id}/avatar` 只读已添加 QQ 群的缓存，`/api/groups/avatars/refresh` 仅接受显式确认。共用渲染在 `workspace_skin.html`，覆盖简报侧栏、正文、卡片和群聊管理。关注与补读开关统一成勾号和短横，增加深浅色对比与键盘焦点。
 - 本轮 pytest 首轮外观、桌面导航、Web 和阅读相关 136 项通过，1 项因独立脚本缺少头像函数失败。补充脚本环境后，包含该项、头像 API、群设置和 Chromium 交互的 55 项通过，批次有重叠。另跑 `node tests/theme_ui.cjs` 通过，深浅色合成预览已检查。没有运行完整测试集。
-- 当前桌面入口 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-15-Switch-Release/QQDigestDesktop.exe`，后端标识 `2026-12-15-switch`。验证过发行清单、隔离二进制登录、模板、头像缓存缺失响应、外观设置和原配置引用。已核对图标与 `D:/Cache/QQDigestDesktop/updates/registry.json`，Shares 版保留回退。切换入口时未结束正在运行的旧版。头像存在 `D:/Cache/QQDigestDesktop/group-avatars`，测试和预览在 `D:/Cache/QQDigest-Switch-20261215`。个人好友备注尚未接入。
+- 当时桌面入口 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-15-Switch-Release/QQDigestDesktop.exe`，后端标识 `2026-12-15-switch`。验证过发行清单、隔离二进制登录、模板、头像缓存缺失响应、外观设置和原配置引用。已核对图标与 `D:/Cache/QQDigestDesktop/updates/registry.json`，Shares 版保留回退。切换入口时未结束正在运行的旧版。头像存在 `D:/Cache/QQDigestDesktop/group-avatars`，测试和预览在 `D:/Cache/QQDigest-Switch-20261215`。个人好友备注尚未接入。
 
 ## 原消息与来源核对（2026-12-15）
 

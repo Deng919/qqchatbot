@@ -28,7 +28,7 @@ from .web.app import create_app
 
 from .distribution import is_public_distribution
 
-DESKTOP_BACKEND_ID = "2026-12-15-switch" + ('-cockpit-only' if is_public_distribution() else '')
+DESKTOP_BACKEND_ID = "2026-12-19-background-sync" + ('-cockpit-only' if is_public_distribution() else '')
 
 
 def resolve_config_path(install_dir: Path) -> Path:
@@ -196,6 +196,9 @@ def show_window(runtime: DesktopService, *, gui, storage_path: Path,
 
 def main() -> int:
     try:
+        from . import background_sync
+        if sys.argv[1:] == [background_sync.ARGUMENT]:
+            return background_sync.run(Path(sys.executable).resolve())
         from .desktop_updates import STATE_DIR
         update_mode = None
         if len(sys.argv) == 3 and sys.argv[1] in {'--update-worker', '--update-start', '--update-recover'}:
@@ -215,6 +218,11 @@ def main() -> int:
         )
         config_path = resolve_config_path(install_dir)
         config = load_config(config_path)
+        if getattr(sys, 'frozen', False) and not update_mode:
+            try:
+                background_sync.ensure_started(Path(sys.executable))
+            except OSError:
+                pass  # The window and its own periodic collection remain available.
         bridge = DesktopBridge(install_dir, config_path, Path(sys.executable), gui=webview)
         if update_mode in {'--update-start', '--update-recover'}:
             from .desktop_update_worker import acknowledge_start
@@ -236,7 +244,7 @@ def main() -> int:
                     storage_path=cache_root() / 'WebView2')
         return 0
     except Exception as exc:
-        if len(sys.argv) > 1 and sys.argv[1] in {'--update-worker', '--update-start', '--update-recover'}:
+        if len(sys.argv) > 1 and sys.argv[1] in {'--background-sync', '--update-worker', '--update-start', '--update-recover'}:
             # The worker owns failure reporting; a modal dialog would prevent timeout recovery.
             return 1
         message = f"QQ Digest 桌面版启动失败：\n{exc}"

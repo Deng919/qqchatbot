@@ -15,6 +15,7 @@ from threading import Lock
 
 import yaml
 
+from . import background_sync
 from .config import load_config
 from .ai.key_store import _private_permissions
 from .backup_restore import (BACKUP_ROOT, DATA_FOLDERS,
@@ -447,6 +448,8 @@ class DesktopBridge:
             "recent_backups": self.list_backups(),
             "backup_error": self._last_backup_error,
             "auto_start": auto_start_enabled(self._executable),
+            "background_sync": background_sync.registered(self._executable),
+            "background_sync_running": background_sync.running(self._executable),
             "packaged": (self._install_dir / "launcher.json").is_file(),
             **self.storage_handoff_state(),
         }
@@ -585,6 +588,10 @@ class DesktopBridge:
         path.mkdir(parents=True, exist_ok=True)
         os.startfile(path)
         return {"path": str(path)}
+
+    def set_background_sync(self, enabled: bool) -> dict:
+        self._ensure_writable()
+        return {"background_sync": background_sync.set_enabled(self._executable, enabled)}
 
     def set_auto_start(self, enabled: bool) -> dict:
         with self._claim_operation('group_mutation'):
