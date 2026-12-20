@@ -24,6 +24,12 @@ def build(output: Path) -> Path:
         shutil.copy2(ROOT / "share" / "qq-wechat-reader-share-README.md", staging / "README.md")
         shutil.copy2(ROOT / "share" / "reader.example.json", staging / "reader.example.json")
         shutil.copy2(ROOT / "share" / "pyproject.reader.toml", staging / "pyproject.toml")
+        shutil.copy2(ROOT / "share" / "LICENSE", staging / "LICENSE")
+        shutil.copy2(ROOT / "share" / "NOTICE", staging / "NOTICE")
+        shutil.copy2(ROOT / "share" / ".gitignore", staging / ".gitignore")
+        (staging / "tests").mkdir()
+        shutil.copy2(ROOT / "tests" / "test_qq_wechat_reader.py",
+                     staging / "tests" / "test_qq_wechat_reader.py")
         if output.suffix.lower() == ".zip":
             output.parent.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:

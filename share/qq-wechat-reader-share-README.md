@@ -1,5 +1,11 @@
 # QQ / WeChat Reader
 
+Maintainer: [Deng919](https://github.com/Deng919)
+
+License: PolyForm Noncommercial 1.0.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+用途限制：允许非商业使用、学习、研究、测试、修改和分享。商业使用需要先取得单独授权。
+
 这是一个可嵌入其他应用或交给 AI 二次开发的 QQ / 微信本地消息读取与同步模块。
 
 它包含：
@@ -33,6 +39,13 @@ qq-wechat-reader --config reader.json discover
 qq-wechat-reader --config reader.json health
 qq-wechat-reader --config reader.json run --once
 qq-wechat-reader --config reader.json run --interval 600
+```
+
+可选地安装测试依赖并运行独立模块测试：
+
+```powershell
+python -m pip install ".[test]"
+python -m pytest tests/test_qq_wechat_reader.py
 ```
 
 `run` 会把来源消息增量写入 `store_path`。其他程序可以导入 `qq_wechat_reader`，直接读取 `ReaderService` 或使用 `WeChatReader` 的按需附件接口。

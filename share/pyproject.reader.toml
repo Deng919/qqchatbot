@@ -3,6 +3,11 @@ name = "qq-wechat-reader"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = ["cryptography>=42.0"]
+authors = [{name = "Deng"}]
+license = {file = "LICENSE"}
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
 
 [build-system]
 requires = ["setuptools>=68"]
