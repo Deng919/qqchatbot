@@ -1,5 +1,13 @@
 # chatbot / QQ Digest 项目记忆
 
+## 独立读取器微信附件接入（2026-12-15）
+
+- `WeChatReader` 仍是微信对外唯一入口。新增 `WeChatNativeAttachmentProvider`，内部把归档 SQLite 消息源与微信账号目录下的 `msg/attach`、`msg/file` 缓存接在一起。调用方不再需要分别调用“微信归档读取器”和“附件桥接器”。
+- 读取消息时只生成附件元数据并检查本地状态。只有显式调用 `WeChatReader.load_attachment(message, index)` 才复制文件，或解密微信 4.x V2 `.dat` 图片到缓存。缓存路径、允许读取的根目录和 MD5 校验均由提供者控制。
+- V2 图片解密支持 AES-ECB、XOR 尾部、JPEG/PNG/GIF/WebP 头识别及图片尾部容器页脚裁剪。图片密钥通过显式注入、可注入的桥接 key provider，或已提供的 `cfg_dword + wxid` 离线派生获得。读取器不自行扫描微信进程内存，缺少密钥时返回 `waiting_for_wechat_key`。
+- 已验证：独立合成 V2 `.dat` 解密、微信本地文件按需物化、原有 10 项独立读取器测试全部通过。使用当前本机归档只读核对 27,777 条消息和 1,869 条附件元数据，发现 14 个本地文件附件并成功按需物化一个 PDF。当前归档中的图片指纹与本机缓存文件名没有命中，图片解密尚未做真实文件端到端验证，不能把图片加载标为已完成。
+- 配置入口为 `WeChatSourceConfig.account_dir` 和 `attachment_cache_dir`，CLI JSON 同名字段可用。文档见 [独立读取模块](docs/qq-wechat-reader.md)。
+
 最后更新：2026-12-20。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
 
 ## 当前采集运行状态（2026-12-20）

@@ -23,6 +23,12 @@ class WeChatSourceConfig:
     group_name: str
     archive_path: Path
     expected_binding: str | None = None
+    account_dir: Path | None = None
+    attachment_cache_dir: Path | None = None
+    wxid: str = ""
+    image_key: str | bytes | None = None
+    xor_key: int | None = None
+    cfg_dword: int | None = None
 
 
 _MEDIA = {3: ("image", "file", "[图片：内容未读取]"), 34: ("audio", "file", "[语音：内容未读取]"),
@@ -91,7 +97,8 @@ class WeChatArchiveReader(MessageSource):
                               "shard": row["shard"], "local_id": row["local_id"], "server_id": row["server_id"]}
                 if isinstance(raw_type, int) and raw_type & 0xffffffff in _MEDIA:
                     provenance["media_type"] = _MEDIA[raw_type & 0xffffffff][0]
-                attachments = _wechat_attachment_refs(row["content"], raw_type, kind)
+                attachments = _wechat_attachment_refs(row["content"], raw_type, kind,
+                                                      self.source.native_group_id)
                 yield MessageRecord(platform=self.platform, account_id=self.account_id,
                     group_id=self.source.group_id, group_name=self.source.group_name, message_id="wx-" + digest,
                     timestamp=datetime.fromtimestamp(row["create_time"], timezone.utc),
@@ -156,7 +163,7 @@ def _content(content, raw_type, sender_id=None):
     return kind, content
 
 
-def _wechat_attachment_refs(content, raw_type, kind):
+def _wechat_attachment_refs(content, raw_type, kind, native_group_id=""):
     """Extract safe media metadata while leaving the bytes unloaded."""
     if not isinstance(content, str) or not isinstance(raw_type, int):
         return []
@@ -178,7 +185,8 @@ def _wechat_attachment_refs(content, raw_type, kind):
         height = _positive_int(image.attrib.get("cdnthumbheight"))
         ref = {"key": f"image:{md5 or 'unknown'}:0", "kind": "image", "name": "图片",
                "path": "", "md5": md5, "remote_available": True,
-               "availability": "remote_only"}
+               "availability": "remote_only", "native_group_id": native_group_id,
+               "chat_id": native_group_id}
         if size is not None:
             ref["size"] = size
         if width is not None:
@@ -199,7 +207,8 @@ def _wechat_attachment_refs(content, raw_type, kind):
     md5 = str(app.findtext("md5") or attach.findtext("filemd5") or attach.findtext("md5") or "").lower()
     ref = {"key": f"file:{md5 or name}:0", "kind": "file", "name": name[:200],
            "path": "", "md5": md5, "remote_available": True,
-           "availability": "remote_only"}
+           "availability": "remote_only", "native_group_id": native_group_id,
+           "chat_id": native_group_id}
     if size is not None:
         ref["size"] = size
     return [ref]

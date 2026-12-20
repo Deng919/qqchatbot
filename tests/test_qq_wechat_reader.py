@@ -4,7 +4,8 @@ import sqlite3
 import subprocess
 import sys
 
-from qq_wechat_reader import AttachmentResolver, MessageStore, ReaderService, WeChatReader
+from qq_wechat_reader import (AttachmentResolver, MessageStore, ReaderService,
+                              WeChatNativeAttachmentProvider, WeChatReader)
 from qq_wechat_reader.adapters import QQReader, WeChatArchiveReader, WeChatSourceConfig
 
 
@@ -159,4 +160,43 @@ def test_wechat_reader_unifies_archive_and_lazy_attachment_entrypoint(tmp_path):
     assert reader.health().state == 'ok'
     assert len(rows) == 1
     assert reader.attachment_status(rows[0]) == []
+
+
+def test_native_attachment_provider_loads_file_only_on_request(tmp_path):
+    account = tmp_path / "wechat-account"
+    file_dir = account / "msg" / "file" / "2026-12"
+    file_dir.mkdir(parents=True)
+    (file_dir / "notes.txt").write_bytes(b"wechat file")
+    provider = WeChatNativeAttachmentProvider(account, tmp_path / "cache")
+    reference = {"kind": "file", "name": "notes.txt", "size": 11,
+                 "md5": __import__('hashlib').md5(b"wechat file").hexdigest()}
+    assert provider.inspect(reference).status == "available"
+    assert not (tmp_path / "cache").exists()
+    assert provider.materialize(reference).read_bytes() == b"wechat file"
+
+
+def test_native_attachment_provider_decrypts_wechat_v2_dat(tmp_path):
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    import hashlib
+    account = tmp_path / "wechat-account"
+    chat_hash = hashlib.md5("wx@chatroom".encode()).hexdigest()
+    image_dir = account / "msg" / "attach" / chat_hash / "2026-12" / "Img"
+    image_dir.mkdir(parents=True)
+    plain = b"\xff\xd8\xffsynthetic-image\xff\xd9"
+    key = b"0123456789abcdef"
+    aes_size = len(plain)
+    pad = 16 - aes_size % 16
+    encrypted = Cipher(algorithms.AES(key), modes.ECB()).encryptor().update(plain + bytes([pad]) * pad)
+    xor_tail = bytes(value ^ 0x5A for value in b"tail")
+    dat = b"\x07\x08\x56\x32\x08\x07" + aes_size.to_bytes(4, "little") + len(xor_tail).to_bytes(4, "little") + b"\x00" + encrypted + xor_tail
+    md5 = hashlib.md5(plain).hexdigest()
+    (image_dir / f"{md5}.dat").write_bytes(dat)
+    provider = WeChatNativeAttachmentProvider(account, tmp_path / "cache",
+                                               group_ids=["wx@chatroom"], image_key=key, xor_key=0x5A)
+    reference = {"kind": "image", "name": "图片", "md5": md5,
+                 "chat_id": "wx@chatroom", "remote_available": True}
+    assert provider.inspect(reference).status == "available"
+    output = provider.materialize(reference)
+    assert output.read_bytes() == plain
+    assert output.suffix == ".jpg"
 

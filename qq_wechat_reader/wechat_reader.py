@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from .adapters.wechat import WeChatArchiveReader, WeChatSourceConfig
 from .attachments import AttachmentResolver, AttachmentUnavailable
+from .wechat_native import WeChatNativeAttachmentProvider
 
 
 class WeChatReader:
@@ -17,7 +18,20 @@ class WeChatReader:
 
     def __init__(self, source: WeChatSourceConfig, attachment_provider=None):
         self.archive = WeChatArchiveReader(source)
-        self.attachments = attachment_provider or AttachmentResolver()
+        if attachment_provider is not None:
+            self.attachments = attachment_provider
+        elif source.account_dir:
+            self.attachments = WeChatNativeAttachmentProvider(
+                source.account_dir,
+                source.attachment_cache_dir,
+                group_ids=(source.native_group_id,),
+                wxid=source.wxid,
+                image_key=source.image_key,
+                xor_key=source.xor_key,
+                cfg_dword=source.cfg_dword,
+            )
+        else:
+            self.attachments = AttachmentResolver()
         self.source_id = self.archive.source_id
         self.account_id = self.archive.account_id
 

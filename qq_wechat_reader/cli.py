@@ -23,7 +23,11 @@ def _service(config_path: Path):
                 source_id=item["source_id"], account_id=str(item["account_id"]),
                 group_id=str(item["group_id"]), native_group_id=str(item["native_group_id"]),
                 group_name=str(item["group_name"]), archive_path=Path(item["archive_path"]),
-                expected_binding=item.get("expected_binding"))))
+                expected_binding=item.get("expected_binding"),
+                account_dir=Path(item["account_dir"]) if item.get("account_dir") else None,
+                attachment_cache_dir=Path(item["attachment_cache_dir"]) if item.get("attachment_cache_dir") else None,
+                wxid=str(item.get("wxid") or ""), image_key=item.get("image_key"),
+                xor_key=item.get("xor_key"), cfg_dword=item.get("cfg_dword"))))
         else:
             raise ValueError(f"unsupported source kind: {kind}")
     store_path = config.get("store_path")

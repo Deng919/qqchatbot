@@ -11,6 +11,7 @@ from .service import ReaderService
 from .store import MessageStore
 from .attachments import AttachmentResolution, AttachmentResolver, AttachmentUnavailable
 from .wechat_reader import WeChatReader
+from .wechat_native import WeChatNativeAttachmentProvider
 
 __all__ = [
     "GroupRecord",
@@ -25,5 +26,6 @@ __all__ = [
     "AttachmentResolver",
     "AttachmentUnavailable",
     "WeChatReader",
+    "WeChatNativeAttachmentProvider",
 ]
 
