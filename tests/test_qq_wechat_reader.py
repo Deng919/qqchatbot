@@ -4,7 +4,7 @@ import sqlite3
 import subprocess
 import sys
 
-from qq_wechat_reader import MessageStore, ReaderService
+from qq_wechat_reader import AttachmentResolver, MessageStore, ReaderService
 from qq_wechat_reader.adapters import QQReader, WeChatArchiveReader, WeChatSourceConfig
 
 
@@ -111,4 +111,41 @@ def test_cli_read_outputs_each_message_as_jsonl(tmp_path):
     assert rows[0]["message_id"].startswith("wx-")
     assert rows[0]["raw"]["wechat"]["server_id"] == "server-7"
     assert rows[0]["sender"]["display_name"] == "微信备注"
+
+
+def test_wechat_image_keeps_metadata_without_loading_bytes(tmp_path):
+    path = tmp_path / "wechat-media.sqlite"
+    content = '''wx-member:<msg><img md5="0123456789abcdef0123456789abcdef"
+        length="1234" cdnthumbwidth="640" cdnthumbheight="480" /></msg>'''
+    with sqlite3.connect(path) as db:
+        db.execute('CREATE TABLE binding(id INTEGER PRIMARY KEY,sha256 TEXT)')
+        db.execute('INSERT INTO binding VALUES(1,?)', ('b' * 64,))
+        db.execute('''CREATE TABLE archive_messages(platform TEXT,group_id TEXT,shard TEXT,local_id INTEGER,
+            server_id TEXT,sender_id TEXT,create_time INTEGER,sort_seq INTEGER,message_type TEXT,content TEXT,raw_json TEXT,collected_at TEXT)''')
+        db.execute('INSERT INTO archive_messages VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                   ('wechat','wx@chatroom','a.db',8,'server-8','wx-member',1790000000,1,'image',
+                    content,json.dumps({'rawlocal_type':3}),'now'))
+    source = WeChatSourceConfig('wechat:test', 'wx-account', 'internal-1', 'wx@chatroom', '微信 synthetic', path)
+    rows = list(WeChatArchiveReader(source).read_messages(
+        'internal-1', datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2027, 1, 1, tzinfo=timezone.utc)))
+    assert len(rows) == 1
+    assert rows[0].attachments[0]['kind'] == 'image'
+    assert rows[0].attachments[0]['md5'] == '0123456789abcdef0123456789abcdef'
+    assert rows[0].attachments[0]['availability'] == 'remote_only'
+    assert rows[0].attachments[0]['path'] == ''
+
+
+def test_attachment_resolver_materializes_only_when_requested(tmp_path):
+    source = tmp_path / 'source.png'
+    source.write_bytes(b'local image bytes')
+    cache = tmp_path / 'cache'
+    resolver = AttachmentResolver(cache_dir=cache, allowed_roots=[tmp_path])
+    reference = {'kind': 'image', 'name': 'picture.png', 'path': str(source),
+                 'md5': __import__('hashlib').md5(source.read_bytes()).hexdigest()}
+    inspected = resolver.inspect(reference)
+    assert inspected.status == 'available'
+    assert not cache.exists()
+    materialized = resolver.materialize(reference)
+    assert materialized.read_bytes() == b'local image bytes'
+    assert resolver.materialize(reference) == materialized
 

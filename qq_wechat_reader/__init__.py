@@ -9,6 +9,7 @@ from .models import GroupRecord, MessageRecord, SenderRecord, SourceHealth
 from .protocol import MessageSource, ReaderError
 from .service import ReaderService
 from .store import MessageStore
+from .attachments import AttachmentResolution, AttachmentResolver, AttachmentUnavailable
 
 __all__ = [
     "GroupRecord",
@@ -19,5 +20,8 @@ __all__ = [
     "ReaderService",
     "SenderRecord",
     "SourceHealth",
+    "AttachmentResolution",
+    "AttachmentResolver",
+    "AttachmentUnavailable",
 ]
 

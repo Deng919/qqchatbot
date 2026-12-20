@@ -91,11 +91,13 @@ class WeChatArchiveReader(MessageSource):
                               "shard": row["shard"], "local_id": row["local_id"], "server_id": row["server_id"]}
                 if isinstance(raw_type, int) and raw_type & 0xffffffff in _MEDIA:
                     provenance["media_type"] = _MEDIA[raw_type & 0xffffffff][0]
+                attachments = _wechat_attachment_refs(row["content"], raw_type, kind)
                 yield MessageRecord(platform=self.platform, account_id=self.account_id,
                     group_id=self.source.group_id, group_name=self.source.group_name, message_id="wx-" + digest,
                     timestamp=datetime.fromtimestamp(row["create_time"], timezone.utc),
                     sender=SenderRecord(platform=self.platform, sender_id=sender_id, display_name=display),
-                    message_type=kind, text=text, raw={"wechat": provenance, "raw_type": raw_type},
+                    message_type=kind, text=text, attachments=tuple(attachments),
+                    raw={"wechat": provenance, "raw_type": raw_type},
                     source_id=self.source_id, collected_at=datetime.now(timezone.utc))
         finally:
             db.close()
@@ -152,4 +154,61 @@ def _content(content, raw_type, sender_id=None):
         except (ValueError, ET.ParseError): pass
         return "unknown", "[未解析微信卡片]"
     return kind, content
+
+
+def _wechat_attachment_refs(content, raw_type, kind):
+    """Extract safe media metadata while leaving the bytes unloaded."""
+    if not isinstance(content, str) or not isinstance(raw_type, int):
+        return []
+    native = raw_type & 0xffffffff
+    position = content.find("<")
+    if position < 0 or re.search(r"<!\s*(DOCTYPE|ENTITY)", content, re.I):
+        return []
+    try:
+        root = ET.fromstring(content[position:])
+    except ET.ParseError:
+        return []
+    if native == 3:
+        image = root.find("img")
+        if image is None:
+            return []
+        md5 = str(image.attrib.get("md5") or image.attrib.get("hdmd5") or "").lower()
+        size = _positive_int(image.attrib.get("hdlength") or image.attrib.get("length"))
+        width = _positive_int(image.attrib.get("cdnthumbwidth"))
+        height = _positive_int(image.attrib.get("cdnthumbheight"))
+        ref = {"key": f"image:{md5 or 'unknown'}:0", "kind": "image", "name": "图片",
+               "path": "", "md5": md5, "remote_available": True,
+               "availability": "remote_only"}
+        if size is not None:
+            ref["size"] = size
+        if width is not None:
+            ref["width"] = width
+        if height is not None:
+            ref["height"] = height
+        return [ref]
+    if native != 49 or kind != "file":
+        return []
+    app = root if root.tag == "appmsg" else root.find("appmsg")
+    if app is None:
+        return []
+    attach = app.find("appattach")
+    if attach is None:
+        return []
+    name = app.findtext("title") or "文件"
+    size = _positive_int(attach.findtext("totallen"))
+    md5 = str(app.findtext("md5") or attach.findtext("filemd5") or attach.findtext("md5") or "").lower()
+    ref = {"key": f"file:{md5 or name}:0", "kind": "file", "name": name[:200],
+           "path": "", "md5": md5, "remote_available": True,
+           "availability": "remote_only"}
+    if size is not None:
+        ref["size"] = size
+    return [ref]
+
+
+def _positive_int(value):
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
 

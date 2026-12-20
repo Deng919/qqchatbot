@@ -14,9 +14,10 @@
 - 统一消息记录显式保留平台、账号、群、原生消息 ID、时间、发送者平台标识、QQ号、昵称、群名片、备注字段、展示名、消息类型、附件元数据、来源 ID 和原始来源定位。QQ 与微信身份不会按名称合并。
 - `MessageStore` 独立保存来源、群、消息、游标和同步运行表，消息主键包含平台、账号、群和消息 ID，重复同步幂等。提供 `qq-wechat-reader` CLI 和 [独立模块文档](docs/qq-wechat-reader.md)。模块只依赖 Python 标准库，不导入 `qq_digest`。
 - `qq-wechat-reader read` 可按来源、群和 ISO-8601 时间范围逐行输出 JSON Lines，方便其他程序直接消费原始记录。QQ Digest 的 `ReaderModuleCollector` 适配器已接入 `application_runner`，由 `reader_module_enabled` 控制，默认关闭以保持现有部署兼容。
+- 附件采用延迟加载。`AttachmentResolver` 读取消息时只检查已有本地路径，显式调用 `materialize` 才复制到临时缓存并校验 MD5。QQ 附件保留本地路径、文件名和哈希元数据。微信图片和文件从原始 XML 提取 MD5、尺寸、大小和 `remote_only` 状态，不自动下载，不把远程元数据当成本地文件。
 - 2026-12-20 用独立 `WeChatArchiveReader` 逐条读取当前配置微信群 `wechat:wechat-local-ai`、内部群 ID `-1`，共 27,673 条消息，唯一消息 ID 27,673 个，151 个发送者，其中 149 个有显示名称。消息类型为 text 19,268、unknown 3,715、reply 2,812、file 1,161、link 213、system 427、forward 77。读取区间为 2026-11-11 至 2026-12-20。终端显示部分中文名称为乱码，模块返回的原始字符串未因此丢失。
 - 同日用独立 `QQReader` 逐条读取 QQ 群 ID `383818252`，群名为「兄弟我懂你意」，共 5,534 条消息，唯一消息 ID 5,534 个，4 个发送者。消息类型为 text 4,712、reply 359、file 321、forward 72、link 39、system 29、unknown 2。QQ 健康状态正常，当前账号发现 122 个群。
-- 本轮组合测试 `tests/test_qq_wechat_reader.py`、`test_application_runner.py`、`test_ntqq_collector.py`、`test_wechat_collector.py`、`test_sync.py` 共 43 项通过，新增 CLI 逐行读取测试覆盖消息来源、原生 server ID 和发送者显示名。独立包导入检查、wheel 构建和 wheel 内容检查沿用前轮结果，未因本次 CLI 变更失效。
+- 本轮组合测试 `tests/test_qq_wechat_reader.py`、`test_application_runner.py`、`test_ntqq_collector.py`、`test_wechat_collector.py`、`test_sync.py` 共 49 项通过，覆盖 CLI 逐行读取、微信图片延迟元数据、显式本地附件物化、消息来源、原生 server ID 和发送者显示名。当前归档实测微信媒体候选 4,199 条，其中 1,868 条已生成附件元数据，未复制附件本体。
 
 ## 微信采集已恢复（2026-12-20）
 

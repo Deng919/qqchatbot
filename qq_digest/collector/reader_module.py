@@ -71,6 +71,8 @@ class ReaderModuleCollector(Collector):
                 metadata.setdefault("sender_remark", record.sender.remark)
             if record.platform == "wechat" and record.raw.get("wechat"):
                 metadata["wechat"] = record.raw["wechat"]
+            if record.attachments:
+                metadata.setdefault("attachments", [dict(item) for item in record.attachments])
             raw_digest = hashlib.sha256(json.dumps({
                 "source_id": record.source_id, "message_id": record.message_id, "raw": record.raw,
             }, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
