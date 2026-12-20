@@ -6,7 +6,7 @@
 
 - 只读核对发现开机自启登记仍在，但 QQ Digest 后台进程已退出。已用已登记的 `QQDigestDesktop.exe --background-sync` 正常入口重新启动，后台进程持续运行。
 - 上游微信群归档进程也已用既有 `start-wechat-archive.ps1` 和原配置重新启动，现有心跳与 PID 均有效。启动后新增 183 条微信归档消息，随后 QQ Digest 增量同步成功导入 183 条，微信群归档总数为 27440 条。
-- 当前两层采集均在运行。QQ Digest 仍按 10 分钟间隔检查，上游微信采集器按 60 秒写心跳。上游采集器没有单独的 Windows 开机启动项，重启 Windows 后仍需确认它是否恢复。
+- 当前两层采集均在运行。QQ Digest 仍按 10 分钟间隔检查，上游微信采集器按 60 秒写心跳。上游采集器现已登记当前用户的 Windows 登录启动项 QQWeChatGroupArchive，调用 D:/Apps/QQWeChatBot-2026-11-21/start-wechat-archive.ps1 和原配置。
 
 ## 待确认重点信息合并展示（2026-12-20）
 
