@@ -4,6 +4,14 @@
 
 独立的 QQ / 微信消息读取模块见 [qq-wechat-reader](docs/qq-wechat-reader.md)。它可以脱离 QQ Digest 直接调用，负责统一来源、原始消息、发送者身份、附件元数据、游标和去重；QQ Digest 继续负责整理、摘要和展示。
 
+需要分享给其他项目时，使用源码分享包构建脚本。它不包含账号、密钥、开机自启或配置向导：
+
+```powershell
+D:\CodexTools\python\Scripts\python.exe scripts\build_reader_share.py --output D:\Downloads\QQWeChatReader-share-YYYY-MM-DD.zip
+```
+
+分享包说明见 [QQ/微信读取器分享版](share/qq-wechat-reader-share-README.md)。
+
 微信群通过已有本地只读归档接入，同样使用群聊、查找、摘要、资料审核和资料库页面；配置、来源边界及运行入口见 [微信群整理](docs/wechat-sources.md)。
 
 开发接手先读 [项目记忆](MEMORY.md) 与 [工作约定](AGENTS.md)。每次较大更新或重要修复完成后，同步维护记忆中的当前状态、关键决定和验证结果。

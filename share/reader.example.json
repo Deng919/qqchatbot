@@ -1,0 +1,23 @@
+{
+  "store_path": "D:/Data/QQWeChatReader/reader.sqlite",
+  "sources": [
+    {
+      "kind": "qq",
+      "db_dir": "D:/Data/NTQQ/ACCOUNT",
+      "account_id": "YOUR_QQ_ACCOUNT",
+      "timezone": "Asia/Shanghai"
+    },
+    {
+      "kind": "wechat",
+      "source_id": "wechat-local",
+      "account_id": "YOUR_WECHAT_ACCOUNT",
+      "group_id": "wechat-group-1",
+      "native_group_id": "YOUR_GROUP@chatroom",
+      "group_name": "Your WeChat group",
+      "archive_path": "D:/Data/WeChatArchive/archive.sqlite",
+      "account_dir": "D:/Data/WeChat/xwechat_files/YOUR_ACCOUNT",
+      "attachment_cache_dir": "D:/Cache/QQWeChatReader/attachments",
+      "wxid": "YOUR_WXID"
+    }
+  ]
+}
