@@ -1,0 +1,90 @@
+from datetime import datetime, timezone
+import json
+import sqlite3
+import subprocess
+import sys
+
+from qq_wechat_reader import MessageStore, ReaderService
+from qq_wechat_reader.adapters import QQReader, WeChatArchiveReader, WeChatSourceConfig
+
+
+def make_qq(tmp_path):
+    root = tmp_path / "qq"
+    root.mkdir()
+    with sqlite3.connect(root / "group_info.db") as db:
+        db.execute('CREATE TABLE group_list ("60001" INTEGER,"60007" TEXT,"60040" BLOB)')
+        db.execute('INSERT INTO group_list VALUES (100,?,?)', ("QQ synthetic", b""))
+    with sqlite3.connect(root / "nt_msg.db") as db:
+        db.execute('CREATE TABLE group_msg_table ("40001" INTEGER,"40020" TEXT,"40021" TEXT,"40027" INTEGER,"40050" INTEGER,"40800" BLOB)')
+        db.execute('INSERT INTO group_msg_table VALUES (?,?,?,?,?,?)', (9001, "12345", "100", 12345, 1790000000, b""))
+    with sqlite3.connect(root / "group_msg_fts.db") as db:
+        db.execute('''CREATE TABLE group_msg_fts (
+            "41700" INTEGER PRIMARY KEY,"40001" INTEGER,"40050" INTEGER,"40020" TEXT,
+            "40021" TEXT,"40027" INTEGER,"41701" TEXT,"41702" TEXT,"41703" TEXT,"41704" TEXT)''')
+        db.execute('INSERT INTO group_msg_fts VALUES (?,?,?,?,?,?,?,?,?,?)',
+                   (1, 9001, 1790000000, "12345", "100", 100, "hello", "", "2", "0"))
+    return root
+
+
+def make_wechat(tmp_path):
+    path = tmp_path / "wechat.sqlite"
+    with sqlite3.connect(path) as db:
+        db.execute('CREATE TABLE binding(id INTEGER PRIMARY KEY,sha256 TEXT)')
+        db.execute('INSERT INTO binding VALUES(1,?)', ('b' * 64,))
+        db.execute('''CREATE TABLE archive_messages(platform TEXT,group_id TEXT,shard TEXT,local_id INTEGER,
+            server_id TEXT,sender_id TEXT,create_time INTEGER,sort_seq INTEGER,message_type TEXT,content TEXT,raw_json TEXT,collected_at TEXT)''')
+        db.execute('INSERT INTO archive_messages VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                   ('wechat','wx@chatroom','a.db',7,'server-7','wx-member',1790000000,1,'text','微信消息',json.dumps({'rawlocal_type':1}),'now'))
+        db.execute('CREATE TABLE archive_sender_names(group_id TEXT,sender_id TEXT,display_name TEXT)')
+        db.execute('INSERT INTO archive_sender_names VALUES(?,?,?)',('wx@chatroom','wx-member','微信备注'))
+    return path
+
+
+def test_qq_reader_is_standalone_and_preserves_group_and_sender(tmp_path):
+    reader = QQReader(make_qq(tmp_path), 2942194160)
+    groups = reader.discover_groups()
+    assert groups[0].group_id == '100' and groups[0].name == 'QQ synthetic'
+    rows = list(reader.read_messages('100', datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2027, 1, 1, tzinfo=timezone.utc)))
+    assert len(rows) == 1
+    assert rows[0].platform == 'qq'
+    assert rows[0].sender.qq_number == 12345
+    assert rows[0].sender.sender_id == '12345'
+    assert rows[0].group_name == 'QQ synthetic'
+
+
+def test_wechat_reader_keeps_platform_scoped_identity_and_names(tmp_path):
+    source = WeChatSourceConfig('wechat:test', 'wx-account', 'internal-1', 'wx@chatroom', '微信 synthetic', make_wechat(tmp_path))
+    reader = WeChatArchiveReader(source)
+    rows = list(reader.read_messages('internal-1', datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2027, 1, 1, tzinfo=timezone.utc)))
+    assert len(rows) == 1
+    assert rows[0].platform == 'wechat'
+    assert rows[0].sender.sender_id == 'wx-member'
+    assert rows[0].sender.display_name == '微信备注'
+    assert rows[0].sender.qq_number is None
+    assert rows[0].raw['wechat']['group_id'] == 'wx@chatroom'
+
+
+def test_service_store_syncs_idempotently_and_keeps_cursor(tmp_path):
+    source = WeChatSourceConfig('wechat:test', 'wx-account', 'internal-1', 'wx@chatroom', '微信 synthetic', make_wechat(tmp_path))
+    store = MessageStore(tmp_path / 'reader.sqlite')
+    service = ReaderService([WeChatArchiveReader(source)], store)
+    try:
+        result = service.sync('wechat:test', 'internal-1', window_days=365, now=datetime(2027, 1, 1, tzinfo=timezone.utc))
+        assert result['inserted'] == 1 and result['skipped'] == 0
+        second = service.sync('wechat:test', 'internal-1', window_days=365, now=datetime(2027, 1, 1, tzinfo=timezone.utc))
+        assert second['inserted'] == 0 and second['skipped'] == 1
+        assert store.connection.execute('SELECT COUNT(*) FROM reader_messages').fetchone()[0] == 1
+        assert store.cursor('wechat:test', 'internal-1')[0] is not None
+        assert store.connection.execute("SELECT COUNT(*) FROM reader_sync_runs WHERE status='success'").fetchone()[0] == 2
+    finally:
+        store.close()
+
+
+def test_package_import_does_not_load_qq_digest():
+    result = subprocess.run(
+        [sys.executable, '-c',
+         'import sys, qq_wechat_reader; assert not any(name == "qq_digest" or name.startswith("qq_digest.") for name in sys.modules)'],
+        check=False, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+

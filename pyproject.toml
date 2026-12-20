@@ -30,7 +30,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["qq_digest*"]
+include = ["qq_digest*", "qq_wechat_reader*"]
 exclude = ["config*", "docs*", "tests*"]
 
 [tool.setuptools.package-data]
@@ -41,6 +41,7 @@ exclude = ["config*", "docs*", "tests*"]
 
 [project.scripts]
 qq-digest = "qq_digest.cli:main"
+qq-wechat-reader = "qq_wechat_reader.cli:main"
 
 [project.gui-scripts]
 qq-digest-desktop = "qq_digest.desktop:main"
