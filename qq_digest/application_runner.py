@@ -41,6 +41,9 @@ def _daily_pipeline_class():
 
 def build_collector(config: Config) -> Collector:
     """Build the collector selected by the configured message source."""
+    if getattr(config, "reader_module_enabled", False):
+        from .collector.reader_module import ReaderModuleCollector
+        return ReaderModuleCollector(config)
     if config.ntqq.enabled and config.ntqq.db_dir:
         primary = NTQQCollector(
             db_dir=config.ntqq.db_dir,

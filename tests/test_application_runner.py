@@ -64,6 +64,16 @@ def test_build_collector_uses_ntqq_when_enabled(tmp_path, monkeypatch):
     }
 
 
+def test_build_collector_can_use_standalone_reader_module(tmp_path):
+    from qq_digest.application_runner import build_collector
+    from qq_digest.collector.reader_module import ReaderModuleCollector
+
+    config = _config(tmp_path, ntqq_enabled=True)
+    config.reader_module_enabled = True
+    collector = build_collector(config)
+    assert isinstance(collector, ReaderModuleCollector)
+
+
 def test_run_daily_task_closes_ai_and_archive_after_pipeline_failure(tmp_path, monkeypatch):
     import qq_digest.application_runner as runner
 

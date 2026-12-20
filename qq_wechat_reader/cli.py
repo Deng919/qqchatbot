@@ -29,12 +29,23 @@ def _service(config_path: Path):
     return ReaderService(sources, MessageStore(store_path) if store_path else None)
 
 
+def _parse_datetime(value: str) -> datetime:
+    """Parse an ISO-8601 timestamp and make a missing timezone explicit."""
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Standalone QQ and WeChat message reader")
     parser.add_argument("--config", type=Path, required=True, help="JSON reader configuration")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("discover")
     sub.add_parser("health")
+    read = sub.add_parser("read", help="Read raw messages as one JSON object per line")
+    read.add_argument("--source-id", required=True)
+    read.add_argument("--group-id", required=True)
+    read.add_argument("--start", required=True, help="ISO-8601 start timestamp")
+    read.add_argument("--end", required=True, help="ISO-8601 end timestamp")
     sync = sub.add_parser("sync")
     sync.add_argument("--days", type=int, default=30)
     args = parser.parse_args(argv)
@@ -51,6 +62,14 @@ def main(argv=None) -> int:
                 "checked_at": health.checked_at.isoformat(),
                 "last_success_at": health.last_success_at.isoformat() if health.last_success_at else None,
             } for health in service.health()], ensure_ascii=False))
+        elif args.command == "read":
+            for message in service.read(
+                args.source_id,
+                args.group_id,
+                _parse_datetime(args.start),
+                _parse_datetime(args.end),
+            ):
+                print(json.dumps(message.to_dict(), ensure_ascii=False))
         else:
             print(json.dumps(service.sync_all(window_days=args.days, now=datetime.now(timezone.utc)), ensure_ascii=False))
     finally:

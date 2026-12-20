@@ -54,8 +54,12 @@ store.close()
 ```powershell
 qq-wechat-reader --config reader.json discover
 qq-wechat-reader --config reader.json health
+qq-wechat-reader --config reader.json read --source-id wechat:wechat-local \
+  --group-id internal-1 --start 2026-12-01T00:00:00+08:00 --end 2026-12-02T00:00:00+08:00
 qq-wechat-reader --config reader.json sync --days 30
 ```
+
+`read` 输出 JSON Lines。每行对应一条原始消息，包含来源、群、原生消息 ID、时间、发送者身份、消息类型、正文和附件元数据，适合直接交给后续整理模块或保存为审查文件。
 
 ## 边界
 

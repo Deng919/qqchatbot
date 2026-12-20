@@ -177,6 +177,7 @@ class Config(BaseModel):
     summary: SummaryConfig = Field(default_factory=SummaryConfig)
     ai: AIConfig
     ntqq: NTQQConfig = Field(default_factory=NTQQConfig)
+    reader_module_enabled: bool = False
     wechat_sources: list[WeChatSource] = Field(default_factory=list)
     qq_bot: QQBotConfig = Field(default_factory=QQBotConfig)
     mycortex: MyCortexConfig = Field(default_factory=MyCortexConfig)

@@ -88,3 +88,27 @@ def test_package_import_does_not_load_qq_digest():
     )
     assert result.returncode == 0, result.stderr
 
+
+def test_cli_read_outputs_each_message_as_jsonl(tmp_path):
+    archive = make_wechat(tmp_path)
+    config = tmp_path / "reader.json"
+    config.write_text(json.dumps({
+        "sources": [{
+            "kind": "wechat", "source_id": "wechat:test", "account_id": "wx-account",
+            "group_id": "internal-1", "native_group_id": "wx@chatroom",
+            "group_name": "微信 synthetic", "archive_path": str(archive),
+        }],
+    }), encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, "-m", "qq_wechat_reader.cli", "--config", str(config), "read",
+         "--source-id", "wechat:test", "--group-id", "internal-1",
+         "--start", "2026-01-01T00:00:00Z", "--end", "2027-01-01T00:00:00Z"],
+        check=False, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    rows = [json.loads(line) for line in result.stdout.splitlines()]
+    assert len(rows) == 1
+    assert rows[0]["message_id"].startswith("wx-")
+    assert rows[0]["raw"]["wechat"]["server_id"] == "server-7"
+    assert rows[0]["sender"]["display_name"] == "微信备注"
+
