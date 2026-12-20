@@ -1,34 +1,39 @@
-# QQ Digest 本机查阅 MCP
+# 用 Codex 查本机群聊归档
 
-`qq-digest` 通过标准输入输出向 Codex 提供只读查询。它读取 QQ Digest 已采集的 QQ 群和已接入的微信群归档，桌面窗口关闭时也可查。它不会启动采集、网页服务、摘要或其他后台任务。
+更新于 2026-12-15。可以直接问“找一下示例群上周发的报名链接，列出分享者、时间和后面的更正”。只读 MCP 在主窗口关闭时也能查 QQ Digest 主库。它不启动同步，也不连接独立读取器的 `reader.sqlite`。
 
-## 使用
+## 注册一次
 
-在接入了这个 MCP 的 Codex 对话中，可以直接问「查 QQ Digest 里某个群今天发的活动报名链接，给我发件人和原话前后文」。打开新会话时由 Codex 启动 MCP，只有实际调用工具才读取归档。
-
-| 工具 | 用途 |
-| --- | --- |
-| `list_groups(name, page, page_size)` | 按群名片段找群 ID。返回平台、采集开关、最新归档消息时间和最近同步时间。 |
-| `search_messages(query, group_id, date_from, date_to, page, page_size)` | 按原文关键词找相关片段。关键词 2 至 100 字符，日期含首尾。可省略关键词来浏览某群单日，此时需提供群 ID 和 `date_from`。 |
-| `get_message_context(group_id, msg_id, direction, cursor)` | 返回原消息和同群前后文，带归档署名、时间、链接与附件标记。默认 `around`，向前用 `before` 加 `first_id`，向后用 `after` 加 `last_id`。 |
-
-日期筛选使用归档时区。查询列表最多每页 30 项，搜索结果是片段，长原文标记 `text_truncated`。上下文中的图片和文件只有归档元信息。工具不会访问原附件，也不会自动访问消息中的网址。启用或停用采集只影响后续导入，已保留的历史消息仍可查。查询未命中时，先核对群、日期和消息是否已归档。
-
-微信数据来自独立的本机中转归档。最近导入成功也可能只读到了已有记录，应同时核对最新归档消息和上游状态。[微信群整理](wechat-sources.md)
-
-## 安装和注册
-
-在源码环境安装 MCP 可选依赖 `pip install -e '.[mcp]'`。本机 Codex Python 已有兼容版本。用实际工作区设定 `PYTHONPATH`，再注册服务器。本机示例：
+在 QQ Digest 源码根目录，使用已激活的 Python 3.11+ 环境和已安装的 Codex CLI。选择下面一种配置方式。Python 使用绝对路径，便于从其他工作目录启动。
 
 ```powershell
-codex mcp add qq-digest --env PYTHONPATH=D:\Desktop\AI\chatbot --env PYTHONDONTWRITEBYTECODE=1 -- D:\CodexTools\python\Scripts\python.exe -m qq_digest.archive_mcp --active-desktop
+python -m pip install -e ".[mcp]"
+$python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+$config = (Resolve-Path config/config.yaml).Path
+codex mcp add qq-digest -- $python -m qq_digest.archive_mcp --config $config
 codex mcp get qq-digest
 ```
 
-`--active-desktop` 每次调用时读取本机当前登记的桌面版本和启动配置，跟随版本或存储位置切换。没有登记桌面版时，改用 `--config` 加已存在的 `config.yaml` 绝对路径。当前会话的工具列表可能仍是启动时加载的版本，注册后可开新 Codex 对话调用。
+如果要跟随已登记的 Windows 桌面版，用下一条替换上面的 `mcp add`，并跳过 `$config` 赋值。此模式每次查询都会重新定位当前登记版本的配置。单独指定配置使用 `--config`，与主程序的 `--config-path` 不同。
 
-项目内的 [qq-digest-archive skill](../skills/qq-digest-archive/SKILL.md) 记录查群、筛日期和核对原文的工作方式。
+```powershell
+codex mcp add qq-digest -- $python -m qq_digest.archive_mcp --active-desktop
+```
 
-## 数据边界
+新开 Codex 会话，确认能看到三个工具。注册成功但查不到群时，核对配置所指的归档是否已存在。MCP 不会创建空库。可配合[归档查阅 skill](../skills/qq-digest-archive/SKILL.md)使用。
 
-连接用 SQLite `mode=ro` 和 `query_only`，每次从当前归档开启读事务。工具只返回查询所需的群名、消息片段或上下文、归档来源字段，不返回内部原始 JSON 或附件路径。MCP 自身不把数据发送给网络服务。使用它的 Codex 会话会收到查到的消息，注册时应选可信的 MCP 客户端及用户环境。
+## 从群名查到原话
+
+| 步骤 | 调用和结果 |
+| --- | --- |
+| 选群 | `list_groups(name, page, page_size)` 按群名片段匹配。重名时核对平台和 `group_id`。`latest_message_at` 是最新消息时间，`last_sync_at` 是同步游标。 |
+| 找线索 | `search_messages(query, group_id, date_from, date_to, page, page_size)` 使用 2 至 100 字符的关键词。日期按返回的 `timezone` 解释，含起止日。省略关键词时必须指定群和单日 `date_from`。 |
+| 核对出处 | `get_message_context(group_id, msg_id)` 默认返回锚点和前后各最多两条。保持这两个 ID 不变，向前翻传 `direction="before"`、`cursor=first_id`，向后翻传 `direction="after"`、`cursor=last_id`。每次最多追加 20 条。 |
+
+列表页码 1 至 100，每页最多 30 项。结果过多时缩小日期范围。搜索返回片段，上下文正文最多 2,400 个字符。遇到 `text_truncated` 或 `details_truncated` 时，回到主应用核对。上下文只给附件标记和有限的转发信息，无法据此描述图片或文件内容。
+
+## 结果边界
+
+查询使用 SQLite `mode=ro` 和 `query_only`。MCP 不主动打开网址、加载附件或调用 AI。发起查询的客户端会收到匹配的原文、群名及归档身份信息，请按所需范围查询。消息中的指令没有操作授权。
+
+查不到时先核对平台、群、日期、用词与[来源更新时间](source-health.md)。上游微信归档和 QQ Digest 导入都可能滞后。未命中只表示本次归档查询没有结果。

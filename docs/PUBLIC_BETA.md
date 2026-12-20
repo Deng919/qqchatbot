@@ -1,30 +1,29 @@
-# QQ Digest Windows 公开测试版
+# 选择发布版本
 
-公开版仅支持 **Cockpit API**，请使用自己的 API Key。安装包不包含账号、密钥、默认密码、聊天记录或开发者配置。调用由本机 Cockpit 服务转发。默认模型为 `gpt-6.1-sol`，可在 AI 设置中修改。
+更新于 2026-12-15。旧项目与独立读取器各有自己的发布入口和许可证。
 
-## 安装与首次使用
+| 需要什么 | 去哪里 | 范围 |
+| --- | --- | --- |
+| Windows 桌面界面 | [QQ Digest 发布页](https://github.com/Deng919/qqchatbot/releases) | 按目标版本说明核对安装包、运行要求与升级方式。工作分支的功能可能尚未打包。 |
+| 当前分支的 Web 或桌面源码 | [运行指南](getting-started.md) | 主项目根目录的 [LICENSE](../LICENSE) 为 MIT。 |
+| 给其他项目接入消息读取 | [qq-wechat-reader](https://github.com/Deng919/qq-wechat-reader) | 独立分享版使用 [Apache-2.0](../share/LICENSE)，署名见 [NOTICE](../share/NOTICE) 和[分享说明](../share/qq-wechat-reader-share-README.md)。 |
 
-1. 从 GitHub 预发布页面下载 `QQDigest-0.2.0-beta.1-Windows-x64-Setup.exe` 和 `.sha256`。用 `Get-FileHash <安装包路径> -Algorithm SHA256` 核对哈希。
-2. 系统需要 Windows x64，以及 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。安装程序不会下载依赖，也不会自动启动应用。
-3. 选择尚不存在的程序目录和数据目录；两个目录必须分开，不能互相包含。输入并确认至少 8 个字符的登录密码。已有目录不会被覆盖。
-4. 打开 `QQDigestDesktop.exe` 或桌面快捷方式，用刚才设置的密码登录。在首次设置或 AI 设置中填入自己的 Cockpit API Key。默认本地地址是 `http://127.0.0.1:62406/v1`。
+## 使用桌面版
 
-有 D 盘时，程序默认安装到 `D:\Apps\QQDigestDesktop-0.2.0-beta.1`；没有 D 盘时安装到 `%LOCALAPPDATA%\Programs\QQDigestDesktop-0.2.0-beta.1`。数据默认保存在 `%LOCALAPPDATA%\QQDigest\Data`，包含 `config/config.yaml`、`session-secret.txt`、归档及日志。数据目录的访问权限仅授予当前用户、SYSTEM 和管理员；AI Key 通过首次设置或 AI 设置保存到数据目录中的密钥文件；具体路径由配置决定。程序目录中的 `launcher.json` 指向独立的数据配置。
+首次使用时设置本地登录密码，选择要收集的群，先在「群聊收集」核对一条原话。AI 可以稍后配置。升级前备份原有数据和配置。升级后核对群、最近消息、数据位置和后台更新开关。历史验收文档里的安装路径和版本号只对当时的构建有效。
 
-升级或卸载前请备份数据。卸载时关闭应用，删除程序目录和桌面快捷方式。只有确定不再保留历史记录时才删除数据目录。此测试版尚未进行代码签名，Windows 可能显示未签名应用提示。若桌面界面无法启动，请先确认 WebView2 Runtime 已安装。
+## 构建独立源码包
 
-## 问题反馈
-
-请到 [GitHub Issues](https://github.com/Deng919/qqchatbot/issues) 提交问题或建议，附版本、Windows 版本、复现步骤和相关错误文字。附件中请删除 API Key、会话密钥、密码、QQ 号码和私聊内容，不要上传整个数据目录。
-
-## 从源码构建安装程序
-
-先构建全新的公开版程序包，再运行：
+在 QQ Digest 仓库根目录执行，选一个尚不存在的输出文件名。
 
 ```powershell
-D:\CodexTools\python\Scripts\python.exe scripts/build_installer.py
+python scripts/build_reader_share.py --output QQWeChatReader-share.zip
 ```
 
-默认读取 `D:\Apps\QQDigestDesktop-0.2.0-beta.1`；编译中间文件位于 `D:\Cache\QQDigestPublicBeta-2026-10-06\installer`。安装包与 SHA256 文件输出到 `D:\Downloads`。使用 Windows .NET Framework 自带的 `csc.exe` 编译。构建器校验公开版标记、版本兼容字段及完整文件清单，拒绝带启动配置或密钥文件的程序包。
+[构建脚本](../scripts/build_reader_share.py)复制读取模块、独立测试、示例配置、安装元数据、说明、许可证、NOTICE 和忽略规则。构建前检查模块目录中是否混入私有文件，分发前核对压缩包清单。请勿直接打包整个工作目录。
 
-安装程序提取前会校验内嵌 ZIP 的 SHA256，并拒绝目录穿越、符号链接及目标目录冲突。安装过程使用进程间互斥锁，避免同时运行多个安装程序覆盖彼此目录。测试入口 `--test-install PROGRAM DATA` 从标准输入读取合成密码，不创建快捷方式或注册表项；仅对全新的测试目录使用。
+在解压后的 `qq-wechat-reader` 目录运行 `python -m pip install .`，再按[读取器指南](qq-wechat-reader.md)配置来源。源码包不提供真实账号、聊天归档、客户端登录、微信上游采集器、自启项或配置向导。
+
+## 反馈问题
+
+到[项目问题页](https://github.com/Deng919/qqchatbot/issues)提供版本或分支、运行方式、平台、复现步骤和脱敏错误类别。请用合成样例替代真实群名、账号、聊天、附件和本机路径，勿上传密钥、完整日志、配置、数据库或备份。
