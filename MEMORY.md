@@ -9,7 +9,7 @@
 - 配置入口为 `WeChatSourceConfig.account_dir` 和 `attachment_cache_dir`，CLI JSON 同名字段可用。文档见 [独立读取模块](docs/qq-wechat-reader.md)。
 - 新增 `UnifiedArchiveRuntime` 和 CLI `run`。同一个进程可以按间隔调用 QQ/微信来源适配器、增量写入 `MessageStore`，并继续通过 `ReaderService` 读取。它统一了启动和调用入口，但仍依赖 QQ NTQQ 数据目录与微信归档数据库作为本地来源，不宣称可以绕过客户端直接读取未采集消息。
 - 新增分享版源码包模板 `share/` 和 `scripts/build_reader_share.py`。构建结果只包含 `qq_wechat_reader`、示例配置和说明，不包含账号、密钥、开机自启、登录或配置向导。已生成 `D:/Downloads/QQWeChatReader-share-2026-12-15.zip`，已检查包含运行层和示例配置，未包含 Python 缓存。
-- 分享版最终按用户要求使用 MIT，版权通知见 `share/NOTICE`，维护者在分享版 README 标注为 `Deng919`。分享包不包含账号、密钥、聊天数据或本机路径。
+- 分享版最终按用户选择使用 Apache-2.0，版权通知见 `share/NOTICE`，维护者在分享版 README 标注为 `Deng919`。分享包不包含账号、密钥、聊天数据或本机路径。
 
 最后更新：2026-12-20。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
 

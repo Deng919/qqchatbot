@@ -2,7 +2,7 @@
 
 Maintainer: [Deng919](https://github.com/Deng919)
 
-License: MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+License: Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 这是一个可嵌入其他应用或交给 AI 二次开发的 QQ / 微信本地消息读取与同步模块。
 
