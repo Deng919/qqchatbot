@@ -2,6 +2,12 @@
 
 最后更新：2026-12-20。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
 
+## 当前采集运行状态（2026-12-20）
+
+- `QQDigestMessageSync` 已重新指向当前 `D:/Apps/QQDigestDesktop-2026-12-20-CandidateGrouping-Release/QQDigestDesktop.exe`，当前用户登录启动项有效，后台进程已恢复。最近一轮消息同步成功。
+- `QQWeChatGroupArchive` 继续调用 `D:/Apps/QQWeChatBot-2026-11-21/start-wechat-archive.ps1`。状态文件心跳有效，启动脚本和实际采集子进程同时存在属于父子进程关系，实际采集子进程持有 `archive.run.lock`。
+- 之前版本切换后 QQ Digest 启动项没有自动迁移到当前版本，已在本机修正。
+
 ## 独立 QQ / 微信消息读取模块（2026-12-20）
 
 - 新增 `qq_wechat_reader/` 独立模块。`QQReader` 只读已经解密的 NTQQ 数据库，`WeChatArchiveReader` 只读独立微信归档；两者共用 `MessageSource`、`GroupRecord`、`MessageRecord`、`SourceHealth`、`ReaderService` 和 `MessageStore`。
