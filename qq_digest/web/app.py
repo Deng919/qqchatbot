@@ -370,21 +370,21 @@ def create_app(
                 include_background=getattr(payload, "include_background", False),
             )
             from ..summary_generation import preview_summary
-            ai_client = build_ai_client(cfg)
             with archive_phase():
                 worker_archive = Archive.open(cfg.archive_path)
                 preview_summary(worker_archive, summary_request, cfg.summary.timezone)
-                service = ManualSummaryService(
-                    attachment_config=cfg,
-                    archive=worker_archive,
-                    ai_client=ai_client,
-                    report_dir=cfg.report_dir,
-                    max_context_chars=cfg.ai.max_context_chars,
-                    timezone_name=cfg.summary.timezone,
-                    knowledge_paths=cfg.resolve_knowledge_paths(),
-                    single_day_as_daily=single_day_as_daily,
-                    archive_phase=archive_phase,
-                )
+            ai_client = build_ai_client(cfg)
+            service = ManualSummaryService(
+                attachment_config=cfg,
+                archive=worker_archive,
+                ai_client=ai_client,
+                report_dir=cfg.report_dir,
+                max_context_chars=cfg.ai.max_context_chars,
+                timezone_name=cfg.summary.timezone,
+                knowledge_paths=cfg.resolve_knowledge_paths(),
+                single_day_as_daily=single_day_as_daily,
+                archive_phase=archive_phase,
+            )
             result = service.run(
                 summary_request,
                 on_progress=on_progress,

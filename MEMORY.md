@@ -6,21 +6,23 @@
 
 - 「资料库 → 待确认 → 重点信息」通过 `GET /api/candidates?group_duplicates=true` 在待审核列表筛选后、分页前归组。按同类型、同标题与同链接合并。近似标题须同群、同类型、链接一致，至少共用三条原消息，并且共用引用覆盖双方各自至少八成。每组内两两匹配，以最新更新的候选代表卡片。
 - 展开来源显示原候选的群和日期，可逐条看原消息、入库或设为稍后。处理一个来源后，其他待审核来源继续出现在列表中。原候选 ID、各自引用与数据库结构沿用原有逻辑。详情、其他状态和默认 API 调用继续按候选返回。
-- 只读核对本机归档，176 条待审核候选显示为 174 张卡片，两组归并入口覆盖全部相关来源。Web、候选引用、候选服务和桌面导航 pytest 回归 108 项通过，1 项因 Node 缺少 Playwright 跳过。Node 候选交互检查通过。另用 Python Playwright 独立 Chromium 在 1440 和 390 像素宽度经资料库入口验证跨页合并、键盘展开、各自原消息与逐条审核。验证缓存位于 `D:/Cache/QQDigest-CandidateGrouping-20261220`。已验证源码，桌面安装版待更新。
+- 只读核对本机归档，176 条待审核候选显示为 174 张卡片，两组归并入口覆盖全部相关来源。源码阶段 Web、候选引用、候选服务和桌面导航 pytest 回归 108 项通过，1 项因 Node 缺少 Playwright 跳过。Node 候选交互检查通过。另用 Python Playwright 独立 Chromium 在 1440 和 390 像素宽度经资料库入口验证跨页合并、键盘展开、各自原消息与逐条审核。验证缓存位于 `D:/Cache/QQDigest-CandidateGrouping-20261220`。
 - 实现期间执行全量 `python -m pytest`，1942 项通过、4 项跳过、3 项失败。失败项在改动前的 `28d6d80` 分别复现相同结果。`test_selection_import_resume_dedup_and_zero_messages` 和 `test_complete_flow_without_ai_then_reopen` 均预期导入一条合成消息，实得零条。`test_generation_http_rejects_market_before_building_ai[/api/reports/range]` 在拒绝二手群请求前创建了 AI 客户端。
+- 已安装到 `D:/Apps/QQDigestDesktop-2026-12-20-CandidateGrouping-Release`，后端标识为 `2026-12-20-candidate-grouping`。`D:/Desktop/QQ Digest.lnk` 已切换，沿用原图标及配置，主窗口自启关闭、后台消息自启已指向新版。12 月 19 日 DesktopLogin 版登记为回退。发行清单、快捷方式及已安装 EXE 和验包 EXE 的 SHA-256 均已核对。
+- 发布前把区间摘要的群范围校验放回 AI 客户端创建之前，客户端初始化仍在归档锁外。候选、Web、摘要、区间校验和桌面回归的 `python -m pytest` 共 223 项通过。独立 Chromium 经合成归档验证实际 EXE 登录、来源展开、原文、逐条审核和二手群拒绝。先前两项首次设置测试在发版代码单独复跑仍失败。本轮未重新运行全量测试。
 
 ## 手动摘要与消息更新并行（2026-12-19）
 
 - 手动摘要的两个 Web 入口共用分段锁。生成前用同一 SQLite 读快照读完所选群、日期和可选前情，等待模型时归档可继续导入新消息。仍阻止同实例同时启动另一手动摘要。发表报告、候选和已验证附件缓存时短暂申请归档锁，忙时有界等待，报告事务冲突保留原文件。
 - 发布前核对存储位置、归档文件身份、群设置和报告版本。同范围报告已变化时放弃当前结果。新入库的消息在下一次生成纳入。定时日报沿用原有锁行为。
-- 本轮 pytest 218 项通过，覆盖手动摘要、进度、导航、附件、后台同步及存储交接。模拟模型等待时独立进程写入两个群，核对快照一致、保存等待和新报告版本保护。测试缓存为 `D:/Cache/QQDigest-ManualSnapshot-RegFinal`。已验证源码，桌面安装版待更新。
+- 2026-12-19 的 pytest 218 项通过，覆盖手动摘要、进度、导航、附件、后台同步及存储交接。模拟模型等待时独立进程写入两个群，核对快照一致、保存等待和新报告版本保护。测试缓存为 `D:/Cache/QQDigest-ManualSnapshot-RegFinal`。已随 12 月 20 日桌面版部署。
 
 ## 桌面版登录隔离（2026-12-19）
 
 - 旧桌面版的不同配置共享 WebView2 用户目录。独立 Chromium 使用两套合成配置和不同本地端口复现第二套登录覆盖第一套登录，第一套状态接口由 200 变为 401。上次验包与正式窗口存在该条件，无法追溯当次实际会话。现由 `qq_digest/desktop.py` 按配置文件规范路径选择 `WebView2Profiles` 下的独立目录，同路径编辑和版本切换沿用目录。首次升级未迁移旧浏览器偏好和会话，原存储配置及归档不变。
 - `base.html` 在重新登录时标明本地密码、表单内提示空输入，保留稍后登录和当前编辑内容。同配置新版窗口重新打开后，原窗口聚焦和定时检查使用受保护的运行状态接口确认登录，恢复导航和状态查询，不重放写入。浏览器仍需正规登录，未修改会话时限。
 - 本轮桌面启动、Web、后台、来源、存储交接等 pytest 172 项通过，桌面导航另 3 项通过（含独立 Chromium）。Node 会话、摘要、批量提交检查通过。独立 Chromium 复测两套配置同时登录、退出隔离，另测合成微信补导及去重。隔离 EXE、发行清单、模板、原配置引用、正式窗口及单后台进程已核实。未跑完整测试集，未在用户窗口提交真实更新。
-- 当前快捷方式 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-19-DesktopLogin-Release/QQDigestDesktop.exe`，WeChatUpdate 版保留回退。后台登录启动项已迁移，主窗口自启关闭。测试和构建缓存 `D:/Cache/QQDigest-DesktopLogin`。复核微信上游旧心跳对应进程已退出，系统在最后心跳后重启过。未恢复微信上游，补导不能生成缺失的源记录。
+- 当时快捷方式 `D:/Desktop/QQ Digest.lnk` 指向 `D:/Apps/QQDigestDesktop-2026-12-19-DesktopLogin-Release/QQDigestDesktop.exe`，WeChatUpdate 版保留回退。后台登录启动项已迁移，主窗口自启关闭。测试和构建缓存 `D:/Cache/QQDigest-DesktopLogin`。复核微信上游旧心跳对应进程已退出，系统在最后心跳后重启过。未恢复微信上游，补导不能生成缺失的源记录。
 
 ## 微信来源停更与更新等待（2026-12-19）
 
