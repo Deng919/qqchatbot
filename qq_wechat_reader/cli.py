@@ -9,6 +9,7 @@ from .adapters import QQReader, WeChatSourceConfig
 from .wechat_reader import WeChatReader
 from .service import ReaderService
 from .store import MessageStore
+from .runtime import UnifiedArchiveRuntime
 
 
 def _service(config_path: Path):
@@ -53,6 +54,10 @@ def main(argv=None) -> int:
     read.add_argument("--end", required=True, help="ISO-8601 end timestamp")
     sync = sub.add_parser("sync")
     sync.add_argument("--days", type=int, default=30)
+    run = sub.add_parser("run", help="在一个进程中持续采集并保存 QQ/微信消息")
+    run.add_argument("--days", type=int, default=30)
+    run.add_argument("--interval", type=int, default=600, help="两次采集之间的秒数")
+    run.add_argument("--once", action="store_true", help="只采集一轮后退出")
     args = parser.parse_args(argv)
     service = _service(args.config)
     try:
@@ -75,8 +80,14 @@ def main(argv=None) -> int:
                 _parse_datetime(args.end),
             ):
                 print(json.dumps(message.to_dict(), ensure_ascii=False))
-        else:
+        elif args.command == "sync":
             print(json.dumps(service.sync_all(window_days=args.days, now=datetime.now(timezone.utc)), ensure_ascii=False))
+        else:
+            runtime = UnifiedArchiveRuntime(service, interval_seconds=args.interval, window_days=args.days)
+            if args.once:
+                print(json.dumps(runtime.collect_once(), ensure_ascii=False))
+            else:
+                runtime.run(on_cycle=lambda result: print(json.dumps(result, ensure_ascii=False), flush=True))
     finally:
         if service.store:
             service.store.close()

@@ -5,7 +5,8 @@ import subprocess
 import sys
 
 from qq_wechat_reader import (AttachmentResolver, MessageStore, ReaderService,
-                              WeChatNativeAttachmentProvider, WeChatReader)
+                              UnifiedArchiveRuntime, WeChatNativeAttachmentProvider,
+                              WeChatReader)
 from qq_wechat_reader.adapters import QQReader, WeChatArchiveReader, WeChatSourceConfig
 
 
@@ -199,4 +200,19 @@ def test_native_attachment_provider_decrypts_wechat_v2_dat(tmp_path):
     output = provider.materialize(reference)
     assert output.read_bytes() == plain
     assert output.suffix == ".jpg"
+
+
+def test_unified_runtime_collects_and_runs_reader_in_one_process(tmp_path):
+    source = WeChatSourceConfig('wechat:test', 'wx-account', 'internal-1', 'wx@chatroom',
+                                '微信 synthetic', make_wechat(tmp_path))
+    store = MessageStore(tmp_path / 'runtime.sqlite')
+    service = ReaderService([WeChatArchiveReader(source)], store)
+    runtime = UnifiedArchiveRuntime(service, interval_seconds=1, window_days=365)
+    try:
+        first = runtime.collect_once(now=datetime(2027, 1, 1, tzinfo=timezone.utc))
+        assert first[0]['inserted'] == 1
+        assert runtime.run(max_cycles=1) == 1
+        assert store.connection.execute('SELECT COUNT(*) FROM reader_messages').fetchone()[0] == 1
+    finally:
+        store.close()
 

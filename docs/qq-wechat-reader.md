@@ -2,7 +2,7 @@
 
 更新：2026-12-20。
 
-`qq_wechat_reader/` 是与 QQ Digest 页面、摘要和 AI 渠道分离的本地消息读取模块。它提供两个来源适配器：
+`qq_wechat_reader/` 是与 QQ Digest 页面、摘要和 AI 渠道分离的本地消息采集、归档和读取模块。它提供两个来源适配器：
 
 - `QQReader` 读取已经解密的 NTQQ 本地数据库，数据库以只读模式打开。
 - `WeChatArchiveReader` 读取独立微信采集器生成的 SQLite 归档，使用只读事务和来源绑定校验。
@@ -38,6 +38,15 @@ store.close()
 ```
 
 `MessageStore` 使用独立 SQLite 表保存来源、群、原始消息、游标和同步运行记录。消息主键由平台、账号、群和原生消息 ID 组成，重复同步会被跳过。
+
+如果希望由一个进程同时负责同步和读取，可以使用 `UnifiedArchiveRuntime` 或 CLI 的 `run` 命令。它会按间隔调用两个来源适配器，把新消息增量写入 `MessageStore`，其他代码继续通过同一个 `ReaderService` 读取。停止进程不会删除归档。
+
+```powershell
+qq-wechat-reader --config reader.json run --days 30 --interval 600
+qq-wechat-reader --config reader.json run --once
+```
+
+这个统一运行层不会替代 QQ 或微信客户端本身的本地数据来源。QQ 需要可读取的 NTQQ 数据目录，微信需要正在更新的微信归档数据库。把它们放进同一个运行包解决的是启动、同步和读取入口分散的问题。
 
 ## CLI
 

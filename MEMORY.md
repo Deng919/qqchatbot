@@ -7,6 +7,7 @@
 - V2 图片解密支持 AES-ECB、XOR 尾部、JPEG/PNG/GIF/WebP 头识别及图片尾部容器页脚裁剪。图片密钥通过显式注入、可注入的桥接 key provider，或已提供的 `cfg_dword + wxid` 离线派生获得。读取器不自行扫描微信进程内存，缺少密钥时返回 `waiting_for_wechat_key`。
 - 已验证：独立合成 V2 `.dat` 解密、微信本地文件按需物化、原有 10 项独立读取器测试全部通过。使用当前本机归档只读核对 27,777 条消息和 1,869 条附件元数据，发现 14 个本地文件附件并成功按需物化一个 PDF。当前归档中的图片指纹与本机缓存文件名没有命中，图片解密尚未做真实文件端到端验证，不能把图片加载标为已完成。
 - 配置入口为 `WeChatSourceConfig.account_dir` 和 `attachment_cache_dir`，CLI JSON 同名字段可用。文档见 [独立读取模块](docs/qq-wechat-reader.md)。
+- 新增 `UnifiedArchiveRuntime` 和 CLI `run`。同一个进程可以按间隔调用 QQ/微信来源适配器、增量写入 `MessageStore`，并继续通过 `ReaderService` 读取。它统一了启动和调用入口，但仍依赖 QQ NTQQ 数据目录与微信归档数据库作为本地来源，不宣称可以绕过客户端直接读取未采集消息。
 
 最后更新：2026-12-20。用于开发交接。开始任务先读本文，较大更新后按 [AGENTS.md](AGENTS.md) 同步维护。
 
