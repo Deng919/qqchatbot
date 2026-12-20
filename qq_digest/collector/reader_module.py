@@ -8,7 +8,8 @@ import json
 
 from ..models import NormalizedMessage
 from .base import Collector
-from qq_wechat_reader.adapters import QQReader, WeChatArchiveReader, WeChatSourceConfig
+from qq_wechat_reader.adapters import QQReader, WeChatSourceConfig
+from qq_wechat_reader.wechat_reader import WeChatReader
 
 
 class ReaderModuleCollector(Collector):
@@ -19,7 +20,7 @@ class ReaderModuleCollector(Collector):
         if config.ntqq.enabled and config.ntqq.db_dir:
             self.sources.append(QQReader(config.ntqq.db_dir, config.ntqq.qq_number, config.ntqq.timezone))
         for source in getattr(config, "wechat_sources", ()):
-            self.sources.append(WeChatArchiveReader(WeChatSourceConfig(
+            self.sources.append(WeChatReader(WeChatSourceConfig(
                 source_id=f"wechat:{source.source_key}", account_id=source.source_key,
                 group_id=str(source.group_id), native_group_id=source.native_group_id,
                 group_name=source.name, archive_path=source.archive_path,

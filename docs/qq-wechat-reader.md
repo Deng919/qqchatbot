@@ -7,17 +7,19 @@
 - `QQReader` 读取已经解密的 NTQQ 本地数据库，数据库以只读模式打开。
 - `WeChatArchiveReader` 读取独立微信采集器生成的 SQLite 归档，使用只读事务和来源绑定校验。
 
-两个适配器都返回统一的 `MessageRecord`，其中明确保存平台、账号、群、原生消息 ID、时间、发送者身份、群名片、昵称/备注字段、消息类型、附件元数据、来源 ID 和原始来源定位。QQ 与微信身份不会因为名称相同而合并。
+两个平台适配器都返回统一的 `MessageRecord`，其中明确保存平台、账号、群、原生消息 ID、时间、发送者身份、群名片、昵称/备注字段、消息类型、附件元数据、来源 ID 和原始来源定位。QQ 与微信身份不会因为名称相同而合并。
+
+微信对外只有一个 `WeChatReader`。它在内部读取微信归档数据库，并在调用附件加载时使用本地附件提供者。归档数据库和微信客户端缓存是两个不同的本地来源，写入时间可能不同，所以消息记录保存附件状态，不把未找到的附件当成已保存。
 
 ## 作为 Python 模块调用
 
 ```python
 from datetime import datetime, timezone
-from qq_wechat_reader import MessageStore, ReaderService
-from qq_wechat_reader.adapters import QQReader, WeChatArchiveReader, WeChatSourceConfig
+from qq_wechat_reader import MessageStore, ReaderService, WeChatReader
+from qq_wechat_reader.adapters import QQReader, WeChatSourceConfig
 
 qq = QQReader(r"D:/Cache/output/2942194160", account_id="2942194160")
-wechat = WeChatArchiveReader(WeChatSourceConfig(
+wechat = WeChatReader(WeChatSourceConfig(
     source_id="wechat-local",
     account_id="local-wechat-account",
     group_id="wechat-internal-group",
@@ -72,6 +74,8 @@ resolver = AttachmentResolver("D:/Cache/QQDigest/attachments")
 items = resolver.resolve_message(message)  # 只检查，不复制
 local_file = resolver.materialize(message.attachments[0])  # 明确需要时才复制
 ```
+
+`WeChatReader.load_attachment(message, index)` 是统一的按需入口。当前默认提供者只处理已经存在的本地文件。接入微信本地桥接程序时，只替换这个内部提供者，调用方和消息归档接口不变。
 
 ## 边界
 

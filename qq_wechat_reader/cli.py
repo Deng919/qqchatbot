@@ -5,7 +5,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .adapters import QQReader, WeChatArchiveReader, WeChatSourceConfig
+from .adapters import QQReader, WeChatSourceConfig
+from .wechat_reader import WeChatReader
 from .service import ReaderService
 from .store import MessageStore
 
@@ -18,7 +19,7 @@ def _service(config_path: Path):
         if kind == "qq":
             sources.append(QQReader(item["db_dir"], item["account_id"], item.get("timezone", "Asia/Shanghai")))
         elif kind == "wechat":
-            sources.append(WeChatArchiveReader(WeChatSourceConfig(
+            sources.append(WeChatReader(WeChatSourceConfig(
                 source_id=item["source_id"], account_id=str(item["account_id"]),
                 group_id=str(item["group_id"]), native_group_id=str(item["native_group_id"]),
                 group_name=str(item["group_name"]), archive_path=Path(item["archive_path"]),

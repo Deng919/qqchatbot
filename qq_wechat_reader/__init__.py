@@ -10,6 +10,7 @@ from .protocol import MessageSource, ReaderError
 from .service import ReaderService
 from .store import MessageStore
 from .attachments import AttachmentResolution, AttachmentResolver, AttachmentUnavailable
+from .wechat_reader import WeChatReader
 
 __all__ = [
     "GroupRecord",
@@ -23,5 +24,6 @@ __all__ = [
     "AttachmentResolution",
     "AttachmentResolver",
     "AttachmentUnavailable",
+    "WeChatReader",
 ]
 

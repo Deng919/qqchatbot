@@ -4,7 +4,7 @@ import sqlite3
 import subprocess
 import sys
 
-from qq_wechat_reader import AttachmentResolver, MessageStore, ReaderService
+from qq_wechat_reader import AttachmentResolver, MessageStore, ReaderService, WeChatReader
 from qq_wechat_reader.adapters import QQReader, WeChatArchiveReader, WeChatSourceConfig
 
 
@@ -148,4 +148,15 @@ def test_attachment_resolver_materializes_only_when_requested(tmp_path):
     materialized = resolver.materialize(reference)
     assert materialized.read_bytes() == b'local image bytes'
     assert resolver.materialize(reference) == materialized
+
+
+def test_wechat_reader_unifies_archive_and_lazy_attachment_entrypoint(tmp_path):
+    archive = make_wechat(tmp_path)
+    source = WeChatSourceConfig('wechat:test', 'wx-account', 'internal-1', 'wx@chatroom', '微信 synthetic', archive)
+    reader = WeChatReader(source, AttachmentResolver(cache_dir=tmp_path / 'cache'))
+    rows = list(reader.read_messages(
+        'internal-1', datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2027, 1, 1, tzinfo=timezone.utc)))
+    assert reader.health().state == 'ok'
+    assert len(rows) == 1
+    assert reader.attachment_status(rows[0]) == []
 
