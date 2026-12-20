@@ -7,7 +7,7 @@
 - 新增 `qq_wechat_reader/` 独立模块。`QQReader` 只读已经解密的 NTQQ 数据库，`WeChatArchiveReader` 只读独立微信归档；两者共用 `MessageSource`、`GroupRecord`、`MessageRecord`、`SourceHealth`、`ReaderService` 和 `MessageStore`。
 - 统一消息记录显式保留平台、账号、群、原生消息 ID、时间、发送者平台标识、QQ号、昵称、群名片、备注字段、展示名、消息类型、附件元数据、来源 ID 和原始来源定位。QQ 与微信身份不会按名称合并。
 - `MessageStore` 独立保存来源、群、消息、游标和同步运行表，消息主键包含平台、账号、群和消息 ID，重复同步幂等。提供 `qq-wechat-reader` CLI 和 [独立模块文档](docs/qq-wechat-reader.md)。模块只依赖 Python 标准库，不导入 `qq_digest`。
-- 本轮 `tests/test_qq_wechat_reader.py`、现有 NTQQ 与微信采集测试共 36 项通过。独立包导入检查、wheel 构建和 wheel 内容检查通过。QQ Digest 现有 collector 仍保留兼容路径，下一步可将 `application_runner` 切到独立模块适配器。
+- 本轮 `tests/test_qq_wechat_reader.py`、现有 NTQQ 与微信采集测试共 36 项通过，`test_application_runner.py` 和 `test_sync.py` 另 9 项通过。独立包导入检查、wheel 构建和 wheel 内容检查通过。用当前本机数据只读实测 QQ 健康状态正常、发现 122 个群，微信健康状态正常、发现 1 个群并读到近两天记录。QQ Digest 现有 collector 仍保留兼容路径，下一步可将 `application_runner` 切到独立模块适配器。
 
 ## 微信采集已恢复（2026-12-20）
 
