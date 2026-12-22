@@ -1,6 +1,6 @@
 # QQ Digest 项目记忆
 
-更新于 2026-12-15。按工作分支源码整理，核对基线 `5192dcb`。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。
+更新于 2026-12-15。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。
 
 ## 产品决定
 
@@ -17,15 +17,24 @@
 | 来源与导入 | `application_runner.build_collector`、`sync.run_message_sync` 和 `collector/wechat.py`。微信按群绑定并回查迟到消息。独立适配开关 `reader_module_enabled` 默认关闭，不能假定 CLI 和首次设置都走该工厂。 |
 | 独立模块 | [读取器说明](docs/qq-wechat-reader.md)。`ReaderService.read` 直读来源，`sync` 和 `UnifiedArchiveRuntime` 写独立库。微信通过 `WeChatReader` 查归档并按需读取客户端缓存。主库和独立库无自动复制。 |
 | 页面与桌面 | `web/app.py`、`desktop.py`、`background_sync.py`。Windows 登录后后台更新和主窗口自启分开。首次设置期间暂停自动任务，例行更新默认间隔 10 分钟。桌面会话按配置路径隔离。 |
-| 原文与查阅 | `message_collection.py`、`message_context.py` 和 `archive_mcp.py`。按同群消息 ID 核对来源。MCP 使用只读连接，只返回归档中可公开给查询端的字段。维护[查阅 skill](skills/qq-digest-archive/SKILL.md)。 |
+| 原文与查阅 | `message_collection.py`、`message_context.py` 和 `archive_mcp.py`。按同群消息 ID 核对来源。四个查询工具使用只读连接。更新与附件保存有单独的入口。维护[查阅 skill](skills/qq-digest-archive/SKILL.md)。 |
 | 摘要与候选 | `manual_summary.py` 先取快照，模型等待期间允许导入，发布时校验归档、群与报告版本。`summary.py` 分段提取，`event_brief.py` 整理事件。待确认候选筛选后分页前归组，单条来源仍可独立审核。 |
 | 资料与交付 | `knowledge.py` 管理本地资料，`mycortex.py` 核对引用与回执。[主项目 MIT](LICENSE) 与[独立分享版 Apache-2.0](share/LICENSE) 分开维护，分享说明通过 `scripts/build_reader_share.py` 复制。 |
 
-### 本轮文档校准
+### MCP 查分享、补导和下载
+
+- `search_shares` 按群、日期、外层发送者、类型和文件扩展名筛选原消息。文件名和链接可来自归档元数据或转发。转发保留内层作者及能核对的时间。返回附近原话与同群消息 ID。微信补导复用已有卡片附件元数据解析，补齐老记录时仍沿用归档的去重和校验逻辑。
+- `update_messages` 只处理已启用的指定群。复用 `group_batch.collect_batch` 和存储活动锁，从已有的可读 QQ 来源或绑定的微信上游归档补导。导入不推进自动同步游标，分别返回最新消息时间和上游状态。下载和识图不在更新过程中运行。
+- `download_attachment` 按群、消息 ID 和附件选择器重新核对来源。仅取已允许目录和 QQ 已缓存的可校验原件，成功后再生成最终文件，避免覆盖同名文件。额外目录通过启动参数配置。原件缺失、校验失败或只有远程线索时无下载结果。用法与保存目录见[MCP 指南](docs/archive-mcp.md)。
+- 本机 MCP 注册已增加当前微信上游配置所指的附件文件夹。已同步本机 skill。新进程用当前注册参数发现六个工具，并只读打开了当前归档。补导和下载通过合成来源验证。
+- 本轮相关回归 209 项通过，覆盖 MCP、消息和上下文、两平台读取、批量与定时同步、来源状态和二手信息。最后一轮 `python -m pytest tests/test_archive_mcp.py tests/test_message_collection.py tests/test_wechat_collector.py` 共 32 项通过，覆盖跨月附件目录、最近导入时间、图片原件和目录限制。两批有重叠。
+- 本轮全量在末轮调整前启动，1959 项通过、4 项跳过、2 项失败。失败仍为下文记录的两项首次设置合成样本测试，预期 1 条、实际 0 条。最终版本已复跑受末轮调整影响的专项。新 MCP 注册和分享查询已用现有归档只读核对，未向真实归档写入消息或保存真实附件。
+
+### 先前文档校准
 
 重写当前使用说明、运行指南、来源排查、MCP、独立模块、分享版模板和四份 AI 说明。用[索引](docs/README.md)区分当前文档和历史记录。旧的本机安装路径、进程快照、真实群标识和相邻项目实验不再作为交接依据。按日期归档的设计、评审和验收保留原文。历史版本可由 Git 追溯。
 
-## 验证记录
+## 先前文档校准的验证记录
 
 以下为本轮针对源码的检查，不涉及真实账号、Windows 登录自启或重新发布安装包。
 

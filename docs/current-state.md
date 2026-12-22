@@ -23,7 +23,7 @@
 | 启动界面 | [Web](../qq_digest/web/app.py)、[桌面](../qq_digest/desktop.py)、[CLI](../qq_digest/cli.py) | FastAPI 和 Jinja 提供页面，Windows 桌面使用 pywebview。登记版本可用 `launcher.json` 指向已有配置。 |
 | 选择来源 | [组装](../qq_digest/application_runner.py)、[微信来源](../qq_digest/collector/wechat.py)、[模块适配](../qq_digest/collector/reader_module.py) | `build_collector` 默认使用原有采集器。`reader_module_enabled` 默认关闭，开启后该工厂返回 `ReaderModuleCollector`。部分命令直接建立 NTQQ 采集器。 |
 | 同步 | [增量同步](../qq_digest/sync.py)、[后台更新](../qq_digest/background_sync.py) | 主应用 QQ 有游标时重读一段重叠时间，微信每轮按群回查天数。后台更新只同步，主窗口和微信上游可各自启停。 |
-| 查原话 | [归档](../qq_digest/archive.py)、[群聊收集](../qq_digest/message_collection.py)、[MCP](../qq_digest/archive_mcp.py) | 用群及消息 ID 定位。群名片、归档署名、当前成员资料可能不同。附近发言只作线索。 |
+| 查原话与分享 | [归档](../qq_digest/archive.py)、[群聊收集](../qq_digest/message_collection.py)、[MCP](../qq_digest/archive_mcp.py) | 用群及消息 ID 定位。可按文件名、后缀、链接或归档署名筛选。附近发言只作线索。 |
 | 独立开发 | [读取服务](../qq_wechat_reader/service.py)、[定时运行](../qq_wechat_reader/runtime.py)、[微信入口](../qq_wechat_reader/wechat_reader.py) | `QQReader` 和 `WeChatReader` 返回统一记录。`ReaderService.read` 查来源，`UnifiedArchiveRuntime` 反复执行同步。 |
 | 整理 | [手动摘要](../qq_digest/manual_summary.py)、[候选](../qq_digest/candidates.py)、[MyCortex](../qq_digest/mycortex.py) | 使用 Cockpit。候选保留来源，MyCortex 自动保存默认关闭。 |
 
@@ -31,7 +31,7 @@
 
 - 普通群头像浏览用本地缓存。「设置 → 外观 → 更新群头像」会把已添加的 QQ 群号发给腾讯头像服务。微信不参与此操作。
 - 独立读取器不会自动下载远程附件。主应用的群设置中，读取图片和文件默认关闭。开启后，导入过程可处理对应附件，图片和扫描页可能交给 Cockpit 识别。二手信息页还可能尝试从腾讯补取缺失的图片。
-- MCP 在本机只读查询，调用它的客户端能看到返回内容。AI 整理、MyCortex 提交及可选的通知功能各自有数据流向。备份、同步输出和原文导出按私人数据保管。
+- MCP 的查询使用只读连接。按群更新复用前后台存储锁，从可读来源补导消息。按需下载在核对原消息和附件校验值后保存本机副本。调用客户端能看到返回内容，备份和下载文件按私人数据保管。
 
 ## 验证范围
 

@@ -10,7 +10,7 @@ from pathlib import Path, PureWindowsPath
 import re
 from zoneinfo import ZoneInfo
 
-from .attachment_sources import attachment_refs
+from .attachment_sources import attachment_id, attachment_references, attachment_refs
 from .forward_sources import forward_records
 from .message_context import message_context
 from .report_sources import source_urls
@@ -62,28 +62,35 @@ def _sender(row, meta, wechat, resolver):
         current = resolver.resolve(row['group_id'], uid, number)
     name = card or archived or nick or current.get('sender_name', '')
     return dict(sender_name=name, sender_qq=number or current.get('sender_qq'),
-                sender_card=card, sender_nickname=nick, archived_name=archived,
+                sender_card=card, sender_nickname=nick, sender_remark=_name(meta.get('sender_remark')),
+                archived_name=archived,
                 current_card=current.get('sender_card', ''), current_nickname=current.get('sender_nickname', ''),
                 name_source=('archive' if card or archived or nick else 'directory' if name else 'unknown'))
 
 
 def _attachments(meta):
     items = []
-    refs = meta.get('attachments')
-    for ref in refs if isinstance(refs, list) else ():
-        if not isinstance(ref, dict) or ref.get('kind') not in ('image', 'file'):
-            continue
+    for ref in attachment_references(meta):
         kind = ref['kind']
         name = _name(ref.get('name'))
         if '://' in name or '?' in name:
             name = ''
         items.append(dict(kind=kind, name=PureWindowsPath(name).name or _MEDIA[kind],
-                          source=CHANNELS.get(ref.get('origin'), '') if isinstance(ref.get('origin'), str) else ''))
+                          source=CHANNELS.get(ref.get('origin'), '') if isinstance(ref.get('origin'), str) else '',
+                          attachment_id=attachment_id(ref)))
     details = meta.get('wechat')
     kind = details.get('media_type') if isinstance(details, dict) else None
     if not items and isinstance(kind, str) and kind in _MEDIA:
         items.append(dict(kind=kind, name=_MEDIA[kind], source='微信本地归档'))
     return items
+
+
+def _links(text, meta):
+    urls = meta.get('links')
+    structured = [meta.get('url'), *(urls if isinstance(urls, list) else ())]
+    return list(dict.fromkeys(
+        url for value in (text, *structured) if isinstance(value, str) for url in source_urls(value)
+    ))
 
 
 def _forwarded(nodes, depth=0):
@@ -94,9 +101,10 @@ def _forwarded(nodes, depth=0):
             continue
         text = node.get('text') if isinstance(node.get('text'), str) else ''
         refs = _attachments(node)
-        if text or refs:
+        links = _links(text, node)
+        if text or refs or links:
             yield dict(sender_name=_name(node.get('sender_name')), sender_qq=_qq(node.get('sender_qq')),
-                       text=text, links=list(dict.fromkeys(source_urls(text))), attachments=refs)
+                       text=text, links=links, attachments=refs, timestamp=_name(node.get('timestamp'))[:60])
         yield from _forwarded(node.get('forward_messages'), depth + 1)
 
 
@@ -163,7 +171,7 @@ def source_record(row, resolver=None, original=None):
     media = _attachments(meta)
     forwarded = list(_forwarded(meta.get('forward_messages')))
     text = row['text']
-    links = list(dict.fromkeys(source_urls(text)))
+    links = _links(text, meta)
     tags = {item['kind'] for item in media}
     if links or row['message_type'] == 'link':
         tags.add('link')
@@ -189,10 +197,11 @@ def source_record(row, resolver=None, original=None):
 def _matches(item, query):
     if not query:
         return True
-    words = [item[k] for k in ('text', 'sender_name', 'sender_card', 'sender_nickname', 'archived_name',
+    words = [item[k] for k in ('text', 'sender_name', 'sender_card', 'sender_nickname', 'sender_remark', 'archived_name',
                                'current_card', 'current_nickname', 'sender_qq', 'msg_id')]
     for record in [item, *item['forwarded']]:
         words.extend(ref['name'] for ref in record['attachments'])
+        words.extend(record['links'])
         words.extend([record['sender_name'], record['text']])
     return any(query in str(value).casefold() for value in words if value)
 
@@ -244,7 +253,7 @@ def collection(archive, *, zone_name, db_dir='', group_id=None, day=None, sectio
             item['time'] = datetime.fromisoformat(item['timestamp']).astimezone(zone).strftime('%Y-%m-%d %H:%M:%S')
             item['group_name'] = selected['name']
             if item['section'] == 'shares':
-                item['nearby'] = _context(db, item, resolver, original)
+                item['nearby'] = nearby_text(db, item, resolver, original)
     return dict(groups=groups, group_id=group_id, day=day, section=section, page=page, timezone=zone_name,
                 page_size=PAGE_SIZE, counts=dict(counts), total=counts[section], results=results)
 
@@ -263,7 +272,7 @@ def collection_context(archive, *, db_dir, group_id, msg_id, direction, cursor):
         return message_context(archive, group_id, msg_id, direction=direction, cursor=cursor, identity=identity)
 
 
-def _context(db, item, resolver, original):
+def nearby_text(db, item, resolver=None, original=None):
     # Adjacency is context only, never evidence of authorship or purpose.
     nearby = []
     instant = datetime.fromisoformat(item['timestamp'])

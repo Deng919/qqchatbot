@@ -8,6 +8,8 @@ import sqlite3
 import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
 
+from qq_wechat_reader.adapters.wechat import _wechat_attachment_refs
+
 from .base import Collector
 from ..models import NormalizedMessage
 
@@ -78,10 +80,17 @@ class WeChatArchiveCollector(Collector):
                 native_type=raw_type & 0xffffffff if isinstance(raw_type,int) else 0
                 if native_type in _MEDIA and (kind,text)==_MEDIA[native_type][1:]:
                     provenance['media_type']=_MEDIA[native_type][0]
+                metadata = {'platform': 'wechat', 'wechat': provenance,
+                            'sender_name': names.get(row['sender_id']) or row['sender_id'] or '未知成员'}
+                content = row['content']
+                has_attachment = native_type == 3 or (native_type == 49 and kind == 'file')
+                if has_attachment and isinstance(content, str) and len(content) <= 2 * 1024 * 1024:
+                    refs = _wechat_attachment_refs(content, raw_type, kind, self.source.native_group_id)
+                    if refs:
+                        metadata['attachments'] = refs
                 yield NormalizedMessage(msg_id='wx-'+digest,group_id=group_id,sender_qq=None,
                     timestamp=datetime.fromtimestamp(row['create_time'],timezone.utc),message_type=kind,text=text,
-                    content_json={'platform':'wechat','wechat':provenance,
-                                  'sender_name':names.get(row['sender_id']) or row['sender_id'] or '未知成员'},
+                    content_json=metadata,
                     raw_digest=digest,source_id='wechat:'+self.source.source_key+':'+binding,
                     device_id='local-wechat-archive',collected_at=datetime.now(timezone.utc))
 

@@ -11,7 +11,7 @@
 | 选择桌面版、源码或独立分享包 | [发布与许可](PUBLIC_BETA.md) |
 | 导入微信群、核对成员和来源 | [微信来源](wechat-sources.md) |
 | 排查消息停更、导入为零或补导失败 | [来源状态](source-health.md) |
-| 在 Codex 里查原话和前后文 | [注册 MCP](archive-mcp.md) · [查阅 skill](../skills/qq-digest-archive/SKILL.md) |
+| 在 Codex 里查原话、找文件、更新群或保存原件 | [注册 MCP](archive-mcp.md) · [查阅 skill](../skills/qq-digest-archive/SKILL.md) |
 | 在其他程序中读取 QQ 或微信、按需加载附件 | [Python 和 CLI 示例](qq-wechat-reader.md) |
 
 ## 理解整理结果

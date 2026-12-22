@@ -22,6 +22,8 @@ QQ 会综合启用群的同步结果、来源刷新任务和 `source-refresh.jso
 
 归档被其他任务占用时，页面可每 5 秒重试，最长 30 分钟。保持页面打开，或点「取消等待」。登录失效、需要重启及其他非占用错误请按页面提示处理。
 
+Codex 的 `update_messages` 也能补导一个已启用的 QQ 群或微信群。它读取当前可用的本地来源，返回新增数和重复数。若提示 `busy`，请等待已有更新或维护完成。微信仍以返回的上游状态区分采集停更和导入延迟。[MCP 用法](archive-mcp.md)
+
 ## 开发排查
 
 已登录时 `GET /api/source-health` 返回 `sources` 与 `issues`。来源状态为 `ok`、`unknown` 或 `unavailable`，结合 `last_success_at` 和具体故障类别判断。接口不触发同步。独立读取器的 `health` 检查来源能否打开，不能替代对上游心跳的判断。

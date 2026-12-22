@@ -22,11 +22,24 @@ def forward_records(blob):
             content=data.get('content')
             if isinstance(content,str):text=content
             elif isinstance(content,list):text=''.join(str(piece.get('data',{}).get('text','')) for piece in content[:100] if isinstance(piece,dict) and piece.get('type')=='text' and isinstance(piece.get('data'),dict))
-        refs=[{key:ref.get(key,'') for key in ('key','kind','name','path','md5')} for ref in data.get('attachments',[])[:100] if isinstance(ref,dict) and ref.get('kind')=='image'] if isinstance(data.get('attachments'),list) else []
-        if not text and not refs:return None
-        return {'text':(text or '[图片]')[:16000],'attachments':refs,'sender_qq':qq_number(data.get('sender_qq',data.get('user_id'))),
-                'sender_name':str(data.get('sender_name',data.get('nickname','')))[:160],
-                'timestamp':str(data.get('timestamp',''))[:60]}
+        entries = data.get('attachments')
+        refs = [{key: ref.get(key, '') for key in ('key', 'kind', 'name', 'path', 'md5')}
+                for ref in (entries[:100] if isinstance(entries, list) else ())
+                if isinstance(ref, dict) and ref.get('kind') in ('image', 'file')]
+        links = data.get('links')
+        links = [url for url in links[:10] if isinstance(url, str)] if isinstance(links, list) else []
+        if isinstance(data.get('url'), str):
+            links.append(data['url'])
+        if not (text or refs or links):
+            return None
+        placeholder = '[文件]' if any(ref['kind'] == 'file' for ref in refs) else '[图片]' if refs else '[链接]'
+        record = {'text': (text or placeholder)[:16000], 'attachments': refs,
+                  'sender_qq': qq_number(data.get('sender_qq', data.get('user_id'))),
+                  'sender_name': str(data.get('sender_name', data.get('nickname', '')))[:160],
+                  'timestamp': str(data.get('timestamp', ''))[:60]}
+        if links:
+            record['links'] = links
+        return record
     for wire,element in parse_protobuf(blob).get(40800,[]):
         if wire!='bytes':continue
         fields=parse_protobuf(element)

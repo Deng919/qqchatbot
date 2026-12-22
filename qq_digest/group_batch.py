@@ -47,7 +47,8 @@ def batch_totals(results):
 
 
 def collect_batch(*, config, group_ids, start: datetime, end: datetime,
-                  refresh: bool = True, dry_run: bool = False, collector=None, prepare=None):
+                  refresh: bool = True, dry_run: bool = False, collector=None, prepare=None,
+                  prepare_attachments: bool = True):
     archive = Archive.open(config.archive_path)
     try:
         ids = require_existing_groups(archive, group_ids)
@@ -105,7 +106,8 @@ def collect_batch(*, config, group_ids, start: datetime, end: datetime,
                         result = archive.ingest(messages)
                         archive.mark_manual_collect_success(group_id=gid)
                         inserted = result.inserted
-                    attachment_messages.extend(messages)
+                    if prepare_attachments:
+                        attachment_messages.extend(messages)
                 results.append({'group_id':gid, 'status':'success', 'total':len(source),
                     'inserted':inserted, 'skipped':len(source)-sum(counts.values()),
                     'missing_count':sum(counts.values()),

@@ -1,6 +1,7 @@
 """Recover attachment references from message elements, never from chat text."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import timezone
@@ -9,6 +10,23 @@ from pathlib import PureWindowsPath
 from .collector.protobuf import parse_protobuf,_get_bytes,_get_varint
 
 _PATH=re.compile(r'[A-Za-z]:[\\/][^\x00-\x1f<>|"*?]{1,600}?\.(?:png|jpe?g|gif|webp|pdf|docx?|xlsx?|pptx?|txt|md|csv|json|log|exe|zip)(?=$|[\x00-\x1f"\s])',re.I)
+
+
+def attachment_id(ref):
+    """Stable selector independent of query ranking, without exposing source paths."""
+    digest = str(ref.get('md5') or '').lower()
+    if not re.fullmatch('[0-9a-f]{32}', digest):
+        return None
+    name = PureWindowsPath(str(ref.get('name') or '')).name
+    identity = json.dumps([ref['kind'], name, digest]).encode('utf-8')
+    return hashlib.sha256(identity).hexdigest()
+
+
+def attachment_references(meta):
+    refs = meta.get('attachments')
+    if not isinstance(refs, list):
+        return []
+    return [ref for ref in refs if isinstance(ref, dict) and ref.get('kind') in ('image', 'file')]
 
 
 def _paths(data,depth=0):
