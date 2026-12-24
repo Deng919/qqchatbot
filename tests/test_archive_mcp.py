@@ -97,10 +97,10 @@ def test_stdio_archive_tools(config_path):
                 tools = (await session.list_tools()).tools
                 assert {t.name for t in tools} == {
                     'list_groups', 'search_messages', 'get_message_context', 'search_shares',
-                    'update_messages', 'download_attachment',
+                    'update_messages', 'download_attachment', 'start_collection',
                 }
                 assert {t.name for t in tools if not t.annotations.read_only_hint} == {
-                    'update_messages', 'download_attachment',
+                    'update_messages', 'download_attachment', 'start_collection',
                 }
 
                 async def call(tool_name, **args):
@@ -130,6 +130,78 @@ def test_stdio_archive_tools(config_path):
                 })).is_error
 
     asyncio.run(run())
+
+
+def test_start_collection_starts_qq_worker_and_stale_wechat_task(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from qq_digest import collector_startup as startup
+
+    exe = tmp_path / 'QQDigestDesktop.exe'
+    exe.write_bytes(b'')
+    monkeypatch.setattr(startup, '_desktop_executable', lambda: exe)
+    worker = {'running': False, 'registered': True, 'enabled': []}
+    monkeypatch.setattr(startup.background_sync, 'running', lambda path: worker['running'])
+    monkeypatch.setattr(startup.background_sync, 'registered', lambda path: worker['registered'])
+
+    def enable(path, value):
+        worker['enabled'].append((path, value))
+        worker['running'] = value
+        return value
+
+    monkeypatch.setattr(startup.background_sync, 'set_enabled', enable)
+    status = tmp_path / 'status.json'
+    status.write_text(json.dumps({'state': 'paused', 'updated_at': '2026-12-20T00:00:00+00:00'}))
+    config = SimpleNamespace(wechat_sources=[SimpleNamespace(archive_path=str(tmp_path / 'archive.sqlite'))])
+    health = {'value': False}
+    monkeypatch.setattr(startup, '_wechat_healthy', lambda paths: health['value'])
+    runs = []
+
+    def fake_schtasks(args, **kwargs):
+        runs.append(args)
+        health['value'] = True
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(startup.subprocess, 'run', fake_schtasks)
+    monkeypatch.setattr(startup.time, 'sleep', lambda seconds: None)
+
+    result = startup.start_collection(config)
+    assert result['ok'] is True
+    assert worker['enabled'] == [(exe, True)]
+    assert result['qq'] == {'running': True, 'autostart': True, 'changed': True}
+    assert runs == [['schtasks.exe', '/Run', '/TN', 'QQDigest-WeChatArchive']]
+    assert result['wechat']['configured'] is True
+    assert result['wechat']['running'] is True and result['wechat']['changed'] is True
+
+
+def test_start_collection_is_a_noop_when_collectors_are_already_running(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from qq_digest import collector_startup as startup
+
+    monkeypatch.setattr(startup, '_desktop_executable', lambda: tmp_path / 'QQDigestDesktop.exe')
+    monkeypatch.setattr(startup.background_sync, 'running', lambda path: True)
+    monkeypatch.setattr(startup.background_sync, 'registered', lambda path: True)
+    monkeypatch.setattr(startup.background_sync, 'set_enabled',
+                        lambda *args: (_ for _ in ()).throw(AssertionError('should not write')))
+    monkeypatch.setattr(startup, '_wechat_healthy', lambda paths: True)
+    status = tmp_path / 'status.json'
+    status.write_text(json.dumps({'state': 'running', 'updated_at': '2026-12-20T00:00:00+00:00'}))
+    config = SimpleNamespace(wechat_sources=[SimpleNamespace(archive_path=str(tmp_path / 'archive.sqlite'))])
+    result = startup.start_collection(config)
+    assert result['ok'] is True
+    assert result['qq'] == {'running': True, 'autostart': True, 'changed': False}
+    assert result['wechat']['running'] is True and result['wechat']['changed'] is False
+
+
+def test_start_collection_without_wechat_sources_skips_wechat(monkeypatch):
+    from types import SimpleNamespace
+    from qq_digest import collector_startup as startup
+
+    monkeypatch.setattr(startup, '_desktop_executable', lambda: object())
+    monkeypatch.setattr(startup.background_sync, 'running', lambda path: True)
+    monkeypatch.setattr(startup.background_sync, 'registered', lambda path: True)
+    result = startup.start_collection(SimpleNamespace(wechat_sources=[]))
+    assert result['ok'] is True
+    assert result['wechat'] == {'configured': False, 'running': False, 'changed': False}
 
 
 def test_search_shares_by_filename_sender_and_forwarded_link(config_path):

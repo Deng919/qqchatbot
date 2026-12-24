@@ -1,6 +1,6 @@
 # 用 Codex 查本机群聊归档
 
-更新于 2026-12-15。可以直接问“先更新示例群，再找上周发的报名表，帮我保存最新版”。主窗口关闭时也可调用。群、日期和发送者用于限定范围，消息与附件均从 QQ Digest 主库定位。
+更新于 2026-12-24。可以直接问“先更新示例群，再找上周发的报名表，帮我保存最新版”。主窗口关闭时也可调用。群、日期和发送者用于限定范围，消息与附件均从 QQ Digest 主库定位。
 
 ## 注册一次
 
@@ -20,7 +20,7 @@ codex mcp get qq-digest
 codex mcp add qq-digest -- $python -m qq_digest.archive_mcp --active-desktop
 ```
 
-新开 Codex 会话，确认能看到六个工具。注册成功但查不到群时，核对配置所指的归档是否已存在。已有的源码注册可继续使用。[归档查阅 skill](../skills/qq-digest-archive/SKILL.md)
+新开 Codex 会话，确认能看到七个工具。注册成功但查不到群时，核对配置所指的归档是否已存在。已有的源码注册可继续使用。[归档查阅 skill](../skills/qq-digest-archive/SKILL.md)
 
 ## 从群名查到原话
 
@@ -32,6 +32,7 @@ codex mcp add qq-digest -- $python -m qq_digest.archive_mcp --active-desktop
 | 核对出处 | `get_message_context(group_id, msg_id)` 默认返回锚点和前后各最多两条。保持这两个 ID 不变，向前翻传 `direction="before"`、`cursor=first_id`，向后翻传 `direction="after"`、`cursor=last_id`。每次最多追加 20 条。 |
 | 更新消息 | `update_messages(group_id, date_from, date_to)` 在用户要求时从本地来源补导指定群。 |
 | 保存附件 | `download_attachment(group_id, msg_id, attachment_id)` 在用户点名需要原件时保存本机已有的副本。 |
+| 启动采集 | `start_collection()` 在用户要求时确保 QQ 后台同步和微信上游采集器在运行，并返回两端状态。 |
 
 查分享时，`kind` 可选 `all`、`file`、`image`、`link`、`forward`。使用 `extension="pdf"` 可以筛 PDF。只传 `date_from` 时从该日查到最新归档，查单日需同时设置起止日。发送者可用群名片、昵称、归档署名、已有备注或 QQ 号的片段筛选，匹配外层分享者。转发内作者单列。返回消息编号和三分钟内可能相关的相邻原话，附件实际用途仍需核对上下文。
 
@@ -42,6 +43,15 @@ codex mcp add qq-digest -- $python -m qq_digest.archive_mcp --active-desktop
 选择一个已启用的群。不填日期时按该群回查窗口导入。只传 `date_from` 更新该日，同时传起止日期则包括首尾。QQ 读取当前配置的可读本地源，微信读取已绑定的上游归档。更新会写入主库并去重，沿用前台和后台的互斥锁。附件仅移交已有的元数据。
 
 看返回中的 `status`、`inserted`、`skipped` 和 `latest_message_at`。微信另有 `wechat_source_state`，上游停更时仍可补导已保存的记录。新增为零要结合上游更新时间判断。MCP 更新不启动采集器或刷新其原始数据来源。后台占用时返回 `busy`。[来源排查](source-health.md)
+
+## 启动采集器
+
+`start_collection()` 不带参数，只在用户明确要求启动或恢复采集时调用。它确保两段本机采集端在运行：
+
+- QQ：当前登记桌面版的 `QQDigestDesktop.exe --background-sync` 后台同步；缺少进程时启动，登录自启未登记时一并登记。
+- 微信：Windows 任务计划程序中的 `QQDigest-WeChatArchive`；只在归档心跳过期或停顿时触发该任务并等待新心跳。
+
+返回 `ok`、`qq`（`running`、`autostart`、`changed`）和 `wechat`（`configured`、`running`、`changed`、`state`、`updated_at`）。已经健康的采集端不会被重启，返回内容不含消息正文。它不代替 `update_messages` 的按群补导，也不刷新 QQ 的原始数据或导入内容；启动后仍由采集端按自己的计划同步。[来源排查](source-health.md)
 
 ## 按需下载附件
 

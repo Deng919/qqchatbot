@@ -1,6 +1,6 @@
 # QQ Digest 项目记忆
 
-更新于 2026-12-15。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。
+更新于 2026-12-24。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。
 
 ## 产品决定
 
@@ -27,6 +27,7 @@
 - `update_messages` 只处理已启用的指定群。复用 `group_batch.collect_batch` 和存储活动锁，从已有的可读 QQ 来源或绑定的微信上游归档补导。导入不推进自动同步游标，分别返回最新消息时间和上游状态。下载和识图不在更新过程中运行。
 - `download_attachment` 按群、消息 ID 和附件选择器重新核对来源。仅取已允许目录和 QQ 已缓存的可校验原件，成功后再生成最终文件，避免覆盖同名文件。额外目录通过启动参数配置。原件缺失、校验失败或只有远程线索时无下载结果。用法与保存目录见[MCP 指南](docs/archive-mcp.md)。
 - 本机 MCP 注册已增加当前微信上游配置所指的附件文件夹。已同步本机 skill。新进程用当前注册参数发现六个工具，并只读打开了当前归档。补导和下载通过合成来源验证。
+- 2026-12-24 新增 `start_collection`（非只读，可重复调用）：只在用户明确要求启动或恢复采集时调用。`collector_startup.py` 确保当前登记桌面版的 QQ 后台同步（必要时写入 `QQDigestMessageSync` 登录自启并启动）与微信上游计划任务 `QQDigest-WeChatArchive`（只在 `status.json` 心跳不健康时用 `schtasks /Run` 启动并等待新心跳）在运行；返回 `ok/qq/wechat`，不读正文。DSH 桌面 profile 已通过 `mcp-manager` 加入 stdio 服务 `qq-digest`（`--active-desktop`），会话直接获得 `mcp__qq-digest__*` 七个工具。本机已调用 `start_collection`：两采集端均 `running`，`changed=false`。`tests/test_archive_mcp.py` 9 项通过。
 - 本轮相关回归 209 项通过，覆盖 MCP、消息和上下文、两平台读取、批量与定时同步、来源状态和二手信息。最后一轮 `python -m pytest tests/test_archive_mcp.py tests/test_message_collection.py tests/test_wechat_collector.py` 共 32 项通过，覆盖跨月附件目录、最近导入时间、图片原件和目录限制。两批有重叠。
 - 本轮全量在末轮调整前启动，1959 项通过、4 项跳过、2 项失败。失败仍为下文记录的两项首次设置合成样本测试，预期 1 条、实际 0 条。最终版本已复跑受末轮调整影响的专项。新 MCP 注册和分享查询已用现有归档只读核对，未向真实归档写入消息或保存真实附件。
 
