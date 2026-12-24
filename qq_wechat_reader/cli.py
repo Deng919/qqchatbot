@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,9 +13,13 @@ from .store import MessageStore
 from .runtime import UnifiedArchiveRuntime
 
 
-def _service(config_path: Path):
-    config = json.loads(config_path.read_text(encoding="utf-8"))
+def load_settings(config_path: Path):
+    return json.loads(config_path.read_text(encoding="utf-8-sig"))
+
+
+def make_service(config, *, writable=True):
     sources = []
+    scope = {}
     for item in config.get("sources", []):
         kind = item["kind"]
         if kind == "qq":
@@ -31,8 +36,23 @@ def _service(config_path: Path):
                 xor_key=item.get("xor_key"), cfg_dword=item.get("cfg_dword"))))
         else:
             raise ValueError(f"unsupported source kind: {kind}")
+        source = sources[-1]
+        if kind == "qq" and item.get("source_id"):
+            source.source_id = str(item["source_id"])
+        if "group_ids" in item:
+            scope[source.source_id] = frozenset(map(str, item["group_ids"]))
     store_path = config.get("store_path")
-    return ReaderService(sources, MessageStore(store_path) if store_path else None)
+    return ReaderService(sources, MessageStore(store_path) if writable and store_path else None, scope)
+
+
+@contextmanager
+def open_service(config):
+    service = make_service(config)
+    try:
+        yield service
+    finally:
+        if service.store:
+            service.store.close()
 
 
 def _parse_datetime(value: str) -> datetime:
@@ -52,6 +72,7 @@ def main(argv=None) -> int:
     read.add_argument("--group-id", required=True)
     read.add_argument("--start", required=True, help="ISO-8601 start timestamp")
     read.add_argument("--end", required=True, help="ISO-8601 end timestamp")
+    read.add_argument("--archived", action="store_true", help="Read the independent archive instead of the source")
     sync = sub.add_parser("sync")
     sync.add_argument("--days", type=int, default=30)
     run = sub.add_parser("run", help="在一个进程中持续采集并保存 QQ/微信消息")
@@ -59,7 +80,7 @@ def main(argv=None) -> int:
     run.add_argument("--interval", type=int, default=600, help="两次采集之间的秒数")
     run.add_argument("--once", action="store_true", help="只采集一轮后退出")
     args = parser.parse_args(argv)
-    service = _service(args.config)
+    service = make_service(load_settings(args.config))
     try:
         if args.command == "discover":
             print(json.dumps([{
@@ -73,7 +94,10 @@ def main(argv=None) -> int:
                 "last_success_at": health.last_success_at.isoformat() if health.last_success_at else None,
             } for health in service.health()], ensure_ascii=False))
         elif args.command == "read":
-            for message in service.read(
+            if args.archived and service.store is None:
+                parser.error("--archived requires store_path")
+            reader = service.store.read if args.archived else service.read
+            for message in reader(
                 args.source_id,
                 args.group_id,
                 _parse_datetime(args.start),

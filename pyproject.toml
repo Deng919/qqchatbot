@@ -42,6 +42,7 @@ exclude = ["config*", "docs*", "tests*"]
 [project.scripts]
 qq-digest = "qq_digest.cli:main"
 qq-wechat-reader = "qq_wechat_reader.cli:main"
+qq-wechat-reader-mcp = "qq_wechat_reader.archive_mcp:main"
 
 [project.gui-scripts]
 qq-digest-desktop = "qq_digest.desktop:main"

@@ -1,6 +1,6 @@
 # 独立读取 QQ 和微信消息
 
-更新于 2026-12-15。可从[独立仓库](https://github.com/Deng919/qq-wechat-reader)安装，或使用 QQ Digest 源码中的同名模块。只想查 QQ Digest 现有归档，请用[查阅 MCP](archive-mcp.md)。
+更新于 2026-12-15。可从[独立仓库](https://github.com/Deng919/qq-wechat-reader)安装，或使用 QQ Digest 源码中的同名模块。[本机归档 MCP](archive-mcp.md)与独立导入共用同一份 SQLite 库。
 
 ## 准备来源
 
@@ -47,7 +47,9 @@ qq-wechat-reader --config reader.json run --interval 600
 
 三条命令按需选一。`sync` 和 `run --once` 各执行一轮，`run` 持续运行，按秒设置间隔。同步要求 `store_path`，会处理所有已配置来源能发现的群，包括 QQ 来源发现的所有群。只需单群时用 `read` 或 Python 的 `ReaderService.sync(source_id, group_id)`。
 
-首次同步默认回看 30 天，有游标后从游标时间前 60 分钟重读，按平台、账号、群和消息 ID 去重。增大 `--days` 不会重置现有游标。独立库的 `reader_messages` 与 QQ Digest 主库分开，`read` 不从独立库回放。
+首次同步默认回看 30 天，有游标后从游标时间前 60 分钟重读，按平台、账号、群和消息 ID 去重。增大 `--days` 不会重置现有游标。`read --archived` 从独立库回放，而普通 `read` 查当前来源。Python 程序可调用 `MessageStore.read(source_id, group_id, start, end)` 回放同一归档。
+
+启用独立自启时，用 Windows 计划任务启动[后台脚本](../scripts/run_reader_archive_task.py)，参数为 `--config` 和配置绝对路径。使用 `pythonw.exe`，选择当前用户登录时触发、失败重试和禁止多开。需要 MCP 手动触发时，将任务名和配置的 `windows_task` 同时设为 `QQWeChatReader-ArchiveImport`。配置可用 `interval_seconds` 和 `window_days` 控制周期和初始回查，用 QQ 来源的 `group_ids` 限定同步群。QQ 快照与微信上游归档仍各自提供数据。
 
 ## Python 示例
 

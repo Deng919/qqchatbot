@@ -29,7 +29,7 @@
 | 要做的事 | 入口 | 能看到的范围 |
 | --- | --- | --- |
 | 使用桌面或 Web 界面 | [QQ Digest](docs/getting-started.md) | 已导入主应用的消息、收藏、报告和资料 |
-| 让 Codex 查消息和附件 | [本机 MCP](docs/archive-mcp.md) | 按文件名、链接和发送者查原话，按群补导消息，保存本机已有原件 |
+| 让 Codex 查消息和附件 | [独立归档 MCP](docs/archive-mcp.md) | 查原话、分享和附件，按群补导或启动独立导入计划 |
 | 在其他程序中按群读取、定时同步 | [qq_wechat_reader](docs/qq-wechat-reader.md) | 已准备好的 QQ 数据目录和微信上游归档，可写独立消息库 |
 
 [旧项目根许可证](LICENSE) 为 MIT。[独立读取器分享包](docs/PUBLIC_BETA.md) 使用 Apache-2.0。开发接手请先读[项目记忆](MEMORY.md)和[当前架构](docs/current-state.md)。

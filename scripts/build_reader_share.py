@@ -27,9 +27,10 @@ def build(output: Path) -> Path:
         shutil.copy2(ROOT / "share" / "LICENSE", staging / "LICENSE")
         shutil.copy2(ROOT / "share" / "NOTICE", staging / "NOTICE")
         shutil.copy2(ROOT / "share" / ".gitignore", staging / ".gitignore")
+        shutil.copy2(ROOT / "scripts" / "run_reader_archive_task.py", staging / "run_reader_archive_task.py")
         (staging / "tests").mkdir()
-        shutil.copy2(ROOT / "tests" / "test_qq_wechat_reader.py",
-                     staging / "tests" / "test_qq_wechat_reader.py")
+        for name in ("test_qq_wechat_reader.py", "test_reader_archive_mcp.py"):
+            shutil.copy2(ROOT / "tests" / name, staging / "tests" / name)
         if output.suffix.lower() == ".zip":
             output.parent.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:

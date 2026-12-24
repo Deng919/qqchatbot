@@ -1,6 +1,6 @@
 [project]
 name = "qq-wechat-reader"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.11"
 dependencies = ["cryptography>=42.0"]
 authors = [{name = "Deng"}]
@@ -8,6 +8,7 @@ license = {file = "LICENSE"}
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+mcp = ["mcp>=2.3,<3"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -18,3 +19,4 @@ include = ["qq_wechat_reader*"]
 
 [project.scripts]
 qq-wechat-reader = "qq_wechat_reader.cli:main"
+qq-wechat-reader-mcp = "qq_wechat_reader.archive_mcp:main"

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
-from .models import GroupRecord, MessageRecord
+from .models import GroupRecord, MessageRecord, SenderRecord
 
 
 SCHEMA = """
@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS reader_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_reader_messages_time
   ON reader_messages(platform, account_id, group_id, timestamp);
+CREATE INDEX IF NOT EXISTS idx_reader_source_group_time
+  ON reader_messages(source_id, group_id, timestamp);
 CREATE TABLE IF NOT EXISTS reader_cursors (
   source_id TEXT NOT NULL,
   group_id TEXT NOT NULL,
@@ -73,13 +75,30 @@ class MessageStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.connection = sqlite3.connect(self.path)
+        self.connection = sqlite3.connect(self.path, timeout=20)
         self.connection.row_factory = sqlite3.Row
         self.connection.executescript(SCHEMA)
         self.connection.commit()
 
     def close(self) -> None:
         self.connection.close()
+
+    def read(self, source_id: str, group_id: str, start: datetime, end: datetime):
+        """Iterate saved messages without opening any upstream source."""
+        records = self.connection.execute(
+            """SELECT * FROM reader_messages WHERE source_id=? AND group_id=?
+              AND julianday(timestamp) BETWEEN julianday(?) AND julianday(?)
+              ORDER BY julianday(timestamp),message_id""",
+            (source_id, group_id, start.isoformat(), end.isoformat()),
+        )
+        for row in records:
+            yield MessageRecord(
+                row["platform"], row["account_id"], row["group_id"], row["group_name"], row["message_id"],
+                datetime.fromisoformat(row["timestamp"]), SenderRecord(**json.loads(row["sender_json"])),
+                row["message_type"], row["text"], tuple(json.loads(row["attachments_json"])),
+                json.loads(row["raw_json"]), row["source_id"],
+                datetime.fromisoformat(row["collected_at"]) if row["collected_at"] else None,
+            )
 
     def register_source(self, source, health) -> None:
         self.connection.execute(
@@ -162,7 +181,10 @@ class MessageStore:
         self.connection.execute(
             """INSERT INTO reader_cursors(source_id,group_id,last_timestamp,last_message_id)
                VALUES(?,?,?,?) ON CONFLICT(source_id,group_id) DO UPDATE SET
-               last_timestamp=excluded.last_timestamp,last_message_id=excluded.last_message_id""",
+               last_timestamp=excluded.last_timestamp,last_message_id=excluded.last_message_id
+               WHERE julianday(excluded.last_timestamp) > julianday(reader_cursors.last_timestamp)
+                  OR (excluded.last_timestamp=reader_cursors.last_timestamp
+                      AND excluded.last_message_id>reader_cursors.last_message_id)""",
             (source_id, group_id, message.timestamp.isoformat(), message.message_id),
         )
         self.connection.commit()

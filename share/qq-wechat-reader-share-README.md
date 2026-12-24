@@ -10,7 +10,7 @@
 - 微信使用兼容的上游群聊归档。一个来源项对应一个微信群。上游采集器需要另行运行。
 - 只用一个平台时删除另一项。仅查微信原文时可以省略 `account_dir`、`attachment_cache_dir` 和 `wxid`。需要本地附件时再填写对应目录。
 
-此包不提供客户端登录、微信上游采集、开机启动、配置向导或 AI 摘要。程序不会自动下载远程附件。
+此包提供独立导入和查阅。Windows 定时任务由使用者选择是否登记。客户端登录、微信上游采集及 AI 摘要由其他程序负责。附件仅从已有本机文件中按需保存。
 
 ## 试读
 
@@ -29,11 +29,11 @@ qq-wechat-reader --config reader.json discover
 qq-wechat-reader --config reader.json read --source-id wechat-local --group-id wechat-group-1 --start 2026-12-01T00:00:00+08:00 --end 2026-12-01T23:59:59+08:00
 ```
 
-`read` 直接读取来源，输出每行一个 JSON 对象。QQ 来源 ID 是 `qq:账号标识`，微信使用配置里的 `source_id`。请勿公开真实配置、原始输出、数据库和附件。
+`read` 直接读取来源，输出每行一个 JSON 对象。加 `--archived` 读取独立归档。QQ 默认来源 ID 是 `qq:账号标识`，也可设置 `source_id`。请勿公开真实配置、原始输出、数据库和附件。
 
 ## 定时同步
 
-设置 `store_path` 指向单独的可写库。以下命令会处理各来源发现的所有群。如果只需一个群，使用上面的 `read` 或 `ReaderService.sync(source_id, group_id)`。
+设置 `store_path` 指向单独的可写库。QQ 来源可通过 `group_ids` 限定自动导入范围。如果只需一个群，也可以使用上面的 `read` 或 `ReaderService.sync(source_id, group_id)`。
 
 ```powershell
 qq-wechat-reader --config reader.json run --once
@@ -41,6 +41,12 @@ qq-wechat-reader --config reader.json run --interval 600
 ```
 
 前一条只执行一轮，后一条由 `UnifiedArchiveRuntime` 持续运行，间隔单位为秒。`MessageStore` 分开记录来源、群、消息和游标，按平台、账号、群和消息 ID 去重。
+
+## MCP 和 Windows 计划
+
+安装 `python -m pip install ".[mcp]"` 后，可用 `qq-wechat-reader-mcp --config reader.json` 提供 stdio 服务。先同步建立独立库。工具提供列群、查原话、查分享和前后文、指定群补导、保存本机附件和启动独立导入。查询和写入均使用 `store_path`。
+
+可选建名为 `QQWeChatReader-ArchiveImport` 的 Windows 当前用户计划，用 `pythonw.exe` 执行 `run_reader_archive_task.py --config "绝对配置路径"`。登录后触发，启用失败重试，禁止多开。想让 MCP 触发此任务时，在配置加 `"windows_task": "QQWeChatReader-ArchiveImport"`。QQ 快照和微信上游仍各自提供来源，任务负责把其中的消息写入独立库。
 
 ## 嵌入和测试
 
