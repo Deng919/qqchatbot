@@ -46,7 +46,9 @@ qq-wechat-reader --config reader.json run --interval 600
 
 安装 `python -m pip install ".[mcp]"` 后，可用 `qq-wechat-reader-mcp --config reader.json` 提供 stdio 服务。先同步建立独立库。工具提供列群、查原话、查分享和前后文、指定群补导、保存本机附件和启动独立导入。查询和写入均使用 `store_path`。
 
-可选建名为 `QQWeChatReader-ArchiveImport` 的 Windows 当前用户计划，用 `pythonw.exe` 执行 `run_reader_archive_task.py --config "绝对配置路径"`。登录后触发，启用失败重试，禁止多开。想让 MCP 触发此任务时，在配置加 `"windows_task": "QQWeChatReader-ArchiveImport"`。QQ 快照和微信上游仍各自提供来源，任务负责把其中的消息写入独立库。
+可选建名为 `QQWeChatReader-ArchiveImport` 的 Windows 当前用户计划，用 `pythonw.exe` 执行 `"启动脚本绝对路径/run_reader_archive_task.py" --config "绝对配置路径"`。登录后触发，启用失败重试，禁止多开。在配置加 `"windows_task": "QQWeChatReader-ArchiveImport"` 后，MCP 的 `start_archive_import()` 可以启动这个入库计划。
+
+MCP 的 `start_collection(platform="wechat")` 可以触发已有的微信上游计划。需要另行部署上游采集器及其 `QQDigest-WeChatArchive` 任务，并设置 `"wechat_windows_task": "QQDigest-WeChatArchive"`。本项目提供 QQ 可读来源的导入。QQ 上游启动当前返回未配置。上游状态与归档导入结果分别查看。
 
 ## 嵌入和测试
 

@@ -14,7 +14,7 @@ pytest.importorskip("mcp.server.mcpserver")
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from qq_wechat_reader.archive_mcp import start_plan
+from qq_wechat_reader.archive_mcp import start_plan, start_upstream
 
 
 def test_independent_mcp_imports_queries_and_downloads_without_desktop(tmp_path):
@@ -59,7 +59,7 @@ def test_independent_mcp_imports_queries_and_downloads_without_desktop(tmp_path)
                 await session.initialize()
                 assert {t.name for t in (await session.list_tools()).tools} == {
                     "list_groups", "search_messages", "get_message_context", "search_shares",
-                    "update_messages", "download_attachment", "start_collection",
+                    "update_messages", "download_attachment", "start_collection", "start_archive_import",
                 }
 
                 async def call(name, **args):
@@ -83,21 +83,48 @@ def test_independent_mcp_imports_queries_and_downloads_without_desktop(tmp_path)
                 saved = await call("download_attachment", **scope, msg_id=hit["msg_id"],
                                    attachment_id=hit["attachments"][0]["attachment_id"])
                 assert Path(saved["path"]).read_bytes() == cached.read_bytes()
-                assert (await call("start_collection"))["status"] == "not_configured"
+                assert (await call("start_collection", platform="qq"))["status"] == "not_configured"
+                assert (await call("start_collection", platform="wechat"))["status"] == "not_configured"
+                assert (await call("start_archive_import"))["status"] == "not_configured"
+                assert (await session.call_tool("start_collection", {})).is_error
 
     asyncio.run(run())
 
 
-def test_start_targets_only_independent_windows_task(monkeypatch):
+def test_each_start_targets_its_own_windows_task(tmp_path, monkeypatch):
     from qq_wechat_reader import archive_mcp
 
     calls = []
     fake = type("Platform", (), {"platform": "win32"})
     monkeypatch.setattr(archive_mcp, "sys", fake)
     monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0, raising=False)
-    monkeypatch.setattr(subprocess, "run", lambda args, **kwargs: (
-        calls.append(args) or subprocess.CompletedProcess(args, 0)
-    ))
+    states = iter(["Ready", "Running", "Ready", "UnexpectedAction"])
+
+    def run(args, **kwargs):
+        if args[0] == "powershell.exe":
+            return subprocess.CompletedProcess(args, 0, next(states))
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    (tmp_path / "collection-status.json").write_text(json.dumps({
+        "updated_at": "2026-12-14T08:00:00+00:00",
+        "sources": {"synthetic": {"inserted": 2, "success": 1, "failed": 0}},
+    }), encoding="utf-8")
+    config = {"windows_task": "QQWeChatReader-ArchiveImport",
+              "wechat_windows_task": "QQDigest-WeChatArchive", "sources": [{"kind": "wechat"}],
+              "store_path": str(tmp_path / "reader.sqlite")}
+    assert start_upstream(config, "qq")["status"] == "not_configured"
+    result = start_plan(config)
+    assert result["status"] == "requested"
+    assert result["last_completed_import"] == {
+        "at": "2026-12-14T08:00:00+00:00", "inserted": 2, "groups_ok": 1, "groups_failed": 0,
+    }
+    assert start_upstream(config, "wechat")["status"] == "already_running"
+    assert start_upstream(config, "wechat")["status"] == "requested"
+    assert start_plan(config)["status"] == "unavailable"
     assert start_plan({"windows_task": "QQDigest-WeChatArchive"})["status"] == "not_configured"
-    assert start_plan({"windows_task": "QQWeChatReader-ArchiveImport"})["status"] == "requested"
-    assert calls == [["schtasks.exe", "/Run", "/TN", "QQWeChatReader-ArchiveImport"]]
+    assert calls == [
+        ["schtasks.exe", "/Run", "/TN", "QQWeChatReader-ArchiveImport"],
+        ["schtasks.exe", "/Run", "/TN", "QQDigest-WeChatArchive"],
+    ]

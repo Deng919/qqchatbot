@@ -25,11 +25,20 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 | 查同群原话和相邻发言 | `get_message_context` |
 | 把指定群的现有来源载入独立库 | `update_messages` |
 | 保存指定附件的已校验本机副本 | `download_attachment` |
-| 拉起独立导入任务 | `start_collection` |
+| 启动 QQ 或微信上游采集 | `start_collection(platform)` |
+| 启动已有消息的独立归档导入 | `start_archive_import()` |
 
 查分享用起止日期、`kind`、`query`、`sender` 或 `extension` 限定范围。查单日时，分享搜索传相同起止日。上下文保持同一 `source_id`、`group_id`、`msg_id`，用 `first_id` 或 `last_id` 作翻页游标。查看附近发言时，留意更正或补充。
 
-补导日期含首尾，返回已写入和去重条数。QQ 来源是已可读取的本地数据，微信来源是既有上游归档。开始计划只触发 Windows 的 `QQWeChatReader-ArchiveImport`，随后以实际导入记录为准。QQ 文件源要有新的可读数据，才能导入新的 QQ 消息。微信原始采集仍由它自己的任务运行。
+补导日期含首尾，返回已写入和去重条数。QQ 来源是已可读取的本地数据，微信来源是既有上游归档。
+
+## 启动采集和导入
+
+- `start_collection(platform="wechat")` 启动获取微信新消息的上游计划 `QQDigest-WeChatArchive`。如需启用这个入口，在独立配置中把 `wechat_windows_task` 设为该任务名。[微信计划说明](wechat-sources.md#windows-上游采集自启)
+- `start_collection(platform="qq")` 返回上游未接入。QQ 消息的补导仍可使用已有的可读来源。工具需要明确的平台，以便只启动所选来源。
+- `start_archive_import()` 启动 `QQWeChatReader-ArchiveImport`，把已有的 QQ 本地消息和微信上游归档导入独立库。返回上一轮完成时间、导入数和群结果。上一轮记录与本次启动请求分别返回。
+
+启动工具检查已登记任务及其启动方式，分别返回已在运行、已请求启动、未配置或不可用。Windows 接受请求后的采集和导入结果，分别看微信上游心跳与独立库的导入记录。
 
 下载时提供包含 `attachment_id` 的原消息定位。仅当本机副本存在且校验一致才保存。QQ 在配置允许的 `attachment_roots` 内取原件，微信查已配置账号的本地文件目录。MCP 不从网址下载，缺失、过期或加密图片不会伪装为下载成功。保存位置由 `download_dir` 控制，同名文件不会覆盖。
 
