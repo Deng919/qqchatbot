@@ -35,7 +35,7 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 ## 启动采集和导入
 
 - `start_collection(platform="wechat")` 启动获取微信新消息的上游计划 `QQDigest-WeChatArchive`。如需启用这个入口，在独立配置中把 `wechat_windows_task` 设为该任务名。[微信计划说明](wechat-sources.md#windows-上游采集自启)
-- `start_collection(platform="qq")` 返回上游未接入。QQ 消息的补导仍可使用已有的可读来源。工具需要明确的平台，以便只启动所选来源。
+- `start_collection(platform="qq")` 启动 `QQWeChatReader-QQUpstream` 计划：它复用现成的 `qq_digest.refresh.refresh_database` 刷新 QQ 可读快照，不启动 QQ Digest 应用。需要在独立配置中把 `qq_windows_task` 设为该任务名。刷新结果见独立读取器旁的 `qq-upstream-status.json`。工具需要明确的平台，以便只启动所选来源。
 - `start_archive_import()` 启动 `QQWeChatReader-ArchiveImport`，把已有的 QQ 本地消息和微信上游归档导入独立库。返回上一轮完成时间、导入数和群结果。上一轮记录与本次启动请求分别返回。
 
 启动工具检查已登记任务及其启动方式，分别返回已在运行、已请求启动、未配置或不可用。Windows 接受请求后的采集和导入结果，分别看微信上游心跳与独立库的导入记录。
