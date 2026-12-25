@@ -50,6 +50,8 @@ qq-wechat-reader --config reader.json run --interval 600
 
 MCP 的 `start_collection(platform="wechat")` 可以触发已有的微信上游计划。需要另行部署上游采集器及其 `QQDigest-WeChatArchive` 任务，并设置 `"wechat_windows_task": "QQDigest-WeChatArchive"`。本项目提供 QQ 可读来源的导入。QQ 上游启动当前返回未配置。上游状态与归档导入结果分别查看。
 
+在 MCP 里用 `discover_source_groups` 查可添加的群，再用 `add_group(source_id, group_id)` 加入定时导入。QQ 群需要在可读群目录中，微信群需要已有绑定来源。新增范围保存在 `store_path` 对应的库，运行中的定时导入下一轮生效。
+
 ## 嵌入和测试
 
 `QQReader` 和 `WeChatReader` 都提供 `read_messages(group_id, start, end)`。读取原文时不复制附件。微信可先用 `attachment_status(message)` 检查本机候选，再用 `load_attachment(message, index)` 按需载入。原件已清理、图片指纹未匹配或缺少所需密钥时，加载可能失败。

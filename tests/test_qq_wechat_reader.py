@@ -91,6 +91,32 @@ def test_package_import_does_not_load_qq_digest():
     assert result.returncode == 0, result.stderr
 
 
+def test_added_qq_group_is_included_on_next_cycle_of_existing_service(tmp_path):
+    from contextlib import closing
+    from qq_wechat_reader.cli import open_service
+
+    qq = make_qq(tmp_path)
+    with closing(sqlite3.connect(qq / "group_info.db")) as db:
+        db.execute('INSERT INTO group_list VALUES (101,?,?)', ("Other synthetic group", b""))
+        db.commit()
+    settings = {"store_path": str(tmp_path / "reader.sqlite"),
+                "sources": [{"kind": "qq", "source_id": "qq-local", "account_id": "10001",
+                             "db_dir": str(qq), "group_ids": ["101"]}]}
+    now = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    with open_service(settings) as scheduled:
+        first = scheduled.sync_all(window_days=365, now=now)
+        assert [entry["group_id"] for entry in first] == ["101"]
+        with open_service(settings) as enrollment:
+            assert enrollment.add_group("qq-local", "999")["status"] == "not_found"
+            assert enrollment.add_group("qq-local", "100")["status"] == "added"
+            assert enrollment.add_group("qq-local", "100")["status"] == "already_enabled"
+        assert settings["sources"][0]["group_ids"] == ["101"]
+        result = {entry["group_id"]: entry for entry in scheduled.sync_all(window_days=365, now=now)}
+        assert set(result) == {"100", "101"} and result["100"]["inserted"] == 1
+        again = {entry["group_id"]: entry for entry in scheduled.sync_all(window_days=365, now=now)}
+        assert again["100"]["inserted"] == 0 and again["100"]["skipped"] == 1
+
+
 def test_cli_read_outputs_each_message_as_jsonl(tmp_path):
     archive = make_wechat(tmp_path)
     config = tmp_path / "reader.json"

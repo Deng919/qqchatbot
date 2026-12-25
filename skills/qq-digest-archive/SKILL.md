@@ -1,6 +1,6 @@
 ---
 name: qq-digest-archive
-description: 用本机 qq-digest MCP 查独立 QQ / 微信归档。适合找群、原话、文件、链接、发送者和前后文，或按用户要求补导、保存附件、启动独立导入计划。
+description: 用本机 qq-digest MCP 查独立 QQ / 微信归档。适合找群、原话、文件、链接、发送者和前后文，或按用户要求添加归档群、补导、保存附件、启动独立导入计划。
 ---
 
 # 查阅本机 QQ 和微信群聊归档
@@ -15,3 +15,5 @@ description: 用本机 qq-digest MCP 查独立 QQ / 微信归档。适合找群�
 6. 用户明确要求启动上游时，用 `start_collection(platform="wechat")` 或 `platform="qq"`。它们分别检查并按需启动微信上游计划 `QQDigest-WeChatArchive` 和 QQ 上游计划 `QQWeChatReader-QQUpstream`（复用现有 NTQQ 刷新，QQ 客户端需运行）。用户要求启动定时归档导入时，用 `start_archive_import()`。区分「已请求启动」「已在运行」和上一轮的导入结果。
 
 查询未命中只说明当前归档与筛选范围没有匹配。可用 `codex mcp get qq-digest` 核对是否已切到独立模块。入口见项目的 [MCP 指南](../../docs/archive-mcp.md)。
+
+用户要求把群加入采集和归档时，先用 `discover_source_groups` 按平台和群名或群号查来源。同名时请用户确认群号。确定目标后才调用 `add_group`，传入精确的 `source_id` 和 `group_id`。QQ 群需要在可读目录里，微信需要有已配置且绑定此群的上游归档。返回 `added` 后定时导入下一轮生效，`already_enabled` 表示已在范围内。

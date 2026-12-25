@@ -20,6 +20,11 @@ class QQReader(MessageSource):
         self._collector = NTQQCollector(self.db_dir, int(account_id) if str(account_id).isdigit() else 0, timezone_name)
         self._groups: dict[str, GroupRecord] = {}
 
+    def group_catalog(self):
+        return [GroupRecord(self.platform, self.account_id, str(group_id), name or str(group_id),
+                            native_group_id=str(group_id))
+                for group_id, name in self._collector.group_names().items()]
+
     def discover_groups(self) -> list[GroupRecord]:
         groups = []
         for item in self._collector.discover_groups():

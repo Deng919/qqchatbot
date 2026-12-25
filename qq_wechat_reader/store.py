@@ -28,6 +28,12 @@ CREATE TABLE IF NOT EXISTS reader_groups (
   PRIMARY KEY (source_id, group_id),
   FOREIGN KEY (source_id) REFERENCES reader_sources(source_id)
 );
+CREATE TABLE IF NOT EXISTS reader_group_enrollments (
+  source_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  group_id TEXT NOT NULL,
+  PRIMARY KEY (source_id, account_id, group_id)
+);
 CREATE TABLE IF NOT EXISTS reader_messages (
   platform TEXT NOT NULL,
   account_id TEXT NOT NULL,
@@ -69,6 +75,15 @@ CREATE TABLE IF NOT EXISTS reader_sync_runs (
 """
 
 
+def enrolled_group_ids(db, source_id: str, account_id: str) -> frozenset[str]:
+    # Pre-existing archives may be opened read-only before the next schema migration.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='reader_group_enrollments'").fetchone():
+        return frozenset()
+    rows = db.execute("""SELECT group_id FROM reader_group_enrollments
+                         WHERE source_id=? AND account_id=?""", (source_id, account_id))
+    return frozenset(row[0] for row in rows)
+
+
 class MessageStore:
     """A standalone, queryable raw-message store with idempotent ingestion."""
 
@@ -82,6 +97,14 @@ class MessageStore:
 
     def close(self) -> None:
         self.connection.close()
+
+    def enroll_group(self, source_id: str, account_id: str, group_id: str) -> bool:
+        with self.connection:
+            result = self.connection.execute(
+                "INSERT OR IGNORE INTO reader_group_enrollments VALUES(?,?,?)",
+                (source_id, account_id, group_id),
+            )
+            return result.rowcount == 1
 
     def read(self, source_id: str, group_id: str, start: datetime, end: datetime):
         """Iterate saved messages without opening any upstream source."""

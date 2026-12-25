@@ -3,8 +3,17 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from .models import GroupRecord, MessageRecord, SourceHealth
-from .protocol import MessageSource
-from .store import MessageStore
+from .protocol import MessageSource, ReaderError
+from .store import MessageStore, enrolled_group_ids
+
+
+def group_catalog(source):
+    """Return known groups for enrollment without reading message content."""
+    if source.platform == "qq":
+        if not (source.db_dir / "group_info.db").is_file():
+            raise ReaderError("QQ 群目录尚未就绪")
+        return source.group_catalog()
+    return source.discover_groups()
 
 
 class ReaderService:
@@ -17,8 +26,35 @@ class ReaderService:
         self.store = store
         self.groups = groups or {}
 
-    def source_groups(self, source):
+    def allowed_groups(self, source, db=None):
         allowed = self.groups.get(source.source_id)
+        if db is None and self.store is not None:
+            db = self.store.connection
+        if allowed is not None and db is not None:
+            return allowed | enrolled_group_ids(db, source.source_id, source.account_id)
+        return allowed
+
+    def add_group(self, source_id, group_id):
+        if self.store is None:
+            raise RuntimeError("add_group requires a MessageStore")
+        source = self.sources[source_id]
+        group = next((item for item in group_catalog(source) if item.group_id == group_id), None)
+        if group is None:
+            if source.platform == "wechat":
+                return {"status": "upstream_required", "source_id": source_id, "group_id": group_id,
+                        "message": "此微信来源只绑定一个群。新群需先有自己的上游归档。"}
+            return {"status": "not_found", "source_id": source_id, "group_id": group_id,
+                    "message": "当前可读 QQ 来源中没有这个群，请核对群号和快照。"}
+        allowed = self.allowed_groups(source)
+        added = allowed is not None and group_id not in allowed and self.store.enroll_group(
+            source_id, source.account_id, group_id,
+        )
+        return {"status": "added" if added else "already_enabled", "platform": source.platform,
+                "source_id": source_id, "group_id": group_id, "name": group.name,
+                "collection_enabled": True}
+
+    def source_groups(self, source):
+        allowed = self.allowed_groups(source)
         return [group for group in source.discover_groups() if allowed is None or group.group_id in allowed]
 
     def discover_groups(self) -> list[GroupRecord]:
@@ -39,9 +75,11 @@ class ReaderService:
         return results
 
     def read(self, source_id: str, group_id: str, start: datetime, end: datetime) -> list[MessageRecord]:
-        if source_id in self.groups and group_id not in self.groups[source_id]:
+        source = self.sources[source_id]
+        allowed = self.allowed_groups(source)
+        if allowed is not None and group_id not in allowed:
             raise ValueError("该群未加入采集范围")
-        return list(self.sources[source_id].read_messages(group_id, start, end))
+        return list(source.read_messages(group_id, start, end))
 
     def sync(self, source_id: str, group_id: str, *, window_days: int = 30, now: datetime | None = None,
              start: datetime | None = None, end: datetime | None = None) -> dict:
@@ -90,7 +128,7 @@ class ReaderService:
             except Exception:
                 results.append({"source_id": source.source_id, "status": "unavailable"})
                 continue
-            requested = self.groups.get(source.source_id, frozenset())
+            requested = self.allowed_groups(source) or frozenset()
             for missing_id in sorted(requested - {group.group_id for group in groups}):
                 results.append({"source_id": source.source_id, "group_id": missing_id, "status": "unavailable"})
             for group in groups:

@@ -20,6 +20,8 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 | 操作 | 工具 |
 | --- | --- |
 | 选群、核对近期记录 | `list_groups` |
+| 按平台、群名或群号查现有来源中的群 | `discover_source_groups` |
+| 把指定群加入自动归档 | `add_group` |
 | 查原话或翻一个群的一天 | `search_messages` |
 | 按发送者、文件名、后缀或链接找分享 | `search_shares` |
 | 查同群原话和相邻发言 | `get_message_context` |
@@ -31,6 +33,16 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 查分享用起止日期、`kind`、`query`、`sender` 或 `extension` 限定范围。查单日时，分享搜索传相同起止日。上下文保持同一 `source_id`、`group_id`、`msg_id`，用 `first_id` 或 `last_id` 作翻页游标。查看附近发言时，留意更正或补充。
 
 补导日期含首尾，返回已写入和去重条数。QQ 来源是已可读取的本地数据，微信来源是既有上游归档。
+
+## 添加要归档的群
+
+可以对 Codex 说「把 QQ 的某某群加入采集和归档」。先用 `discover_source_groups` 查群号和 `collection_enabled`，遇到同名群时按群号确认，再把返回的 `source_id` 和 `group_id` 传给 `add_group`。
+
+- QQ 可以添加当前可读群目录里的群。省略了 `group_ids` 的来源默认已包含所有可读群。
+- 微信可以启用已有归档来源绑定的群。每个来源绑定一个群，新群需要先配置自己的上游归档。
+- 返回 `added` 后，运行中的定时导入会在下一轮读取新范围。重复添加返回 `already_enabled`。要立即导入现有消息，可另行调用 `update_messages`。
+
+新增群范围保存在独立归档库，定时导入和 MCP 应使用同一配置和库。
 
 ## 启动采集和导入
 

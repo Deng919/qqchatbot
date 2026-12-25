@@ -27,7 +27,7 @@
 - `update_messages` 只处理已启用的指定群。复用 `group_batch.collect_batch` 和存储活动锁，从已有的可读 QQ 来源或绑定的微信上游归档补导。导入不推进自动同步游标，分别返回最新消息时间和上游状态。下载和识图不在更新过程中运行。
 - `download_attachment` 按群、消息 ID 和附件选择器重新核对来源。仅取已允许目录和 QQ 已缓存的可校验原件，成功后再生成最终文件，避免覆盖同名文件。额外目录通过启动参数配置。原件缺失、校验失败或只有远程线索时无下载结果。用法与保存目录见[MCP 指南](docs/archive-mcp.md)。
 - 本机 MCP 注册已增加当前微信上游配置所指的附件文件夹。已同步本机 skill。新进程用当前注册参数发现六个工具，并只读打开了当前归档。补导和下载通过合成来源验证。
-- 现行入口为 `qq_wechat_reader.archive_mcp --config <reader.json>`。默认 Codex 注册名沿用 `qq-digest`，八个工具使用独立库，保留发送者与原文定位。群用来源和字符串群 ID 定位。旧 MCP 保留六个兼容工具，已删除调用桌面同步进程的启动代码。
+- 现行入口为 `qq_wechat_reader.archive_mcp --config <reader.json>`。默认 Codex 注册名沿用 `qq-digest`，十个工具使用独立库，保留发送者与原文定位。群用来源和字符串群 ID 定位。旧 MCP 保留六个兼容工具，已删除调用桌面同步进程的启动代码。
 - 2026-12-15 拆开启动入口。`start_collection(platform)` 只检查或启动指定平台的上游。微信用现有 `QQDigest-WeChatArchive` 计划，QQ 上游返回未配置。`start_archive_import()` 检查或启动独立的 `QQWeChatReader-ArchiveImport`，并返回上一轮完成的导入记录。两个入口核对各自的 Windows 任务操作，计划已运行时返回状态。
 - 本轮使用 Codex 和 DSH 各自的本机配置发现八个工具。实际调用确认微信采集和归档导入均返回已运行，QQ 上游返回未配置。用合成计划覆盖两个任务的独立启动分支，未停止正在运行的任务。旧项目专项 24 项、独立仓库 13 项通过，入口回归为 `tests/test_reader_archive_mcp.py`。
 - 独立计划用当前用户登录触发和无窗口 Python 运行。软件初始部署已从旧主库只读复制全部 24 个已登记群的历史。现有上游与桌面主库保持独立，旧报告沿用旧库。QQ 依赖可读快照持续更新，微信依赖其上游归档任务。独立调度按来源和群报告失败，某个群读不到仍继续处理其他群。
@@ -41,6 +41,12 @@
 ### 先前文档校准
 
 重写当前使用说明、运行指南、来源排查、MCP、独立模块、分享版模板和四份 AI 说明。用[索引](docs/README.md)区分当前文档和历史记录。旧的本机安装路径、进程快照、真实群标识和相邻项目实验不再作为交接依据。按日期归档的设计、评审和验收保留原文。历史版本可由 Git 追溯。
+
+### MCP 添加归档群（v0.2.2）
+
+- `discover_source_groups` 列出 QQ 可读群目录和已有绑定的微信来源，返回当前是否纳入自动归档。`add_group` 只接受明确的来源和群标识。QQ 范围可以添加当前可读群，微信新增群需先单独配置上游归档。
+- `reader_group_enrollments` 按来源、账号、群保存额外范围。`ReaderService` 每轮重新读取，与配置中的 `group_ids` 合并，重复添加幂等。未提供 `group_ids` 的来源仍按默认全选处理。新增设置只影响独立归档，不写入桌面主库。
+- 本次旧项目 `python -m pytest tests/test_reader_archive_mcp.py tests/test_qq_wechat_reader.py tests/test_archive_mcp.py tests/test_application_runner.py` 25 项通过，独立仓库读取器与 MCP 专项 14 项通过。合成来源覆盖查群、重复添加和已有导入进程下一轮纳入新群。本机用 Codex 注册启动新 MCP 进程，已发现十个工具并只读验证两平台群目录。真实群范围未写入。
 
 ## 先前文档校准的验证记录
 

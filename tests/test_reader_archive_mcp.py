@@ -48,7 +48,8 @@ def test_independent_mcp_imports_queries_and_downloads_without_desktop(tmp_path)
         "download_dir": str(tmp_path / "downloads"),
         "sources": [{"kind": "wechat", "source_id": "wechat", "account_id": "local",
                      "group_id": "group", "group_name": "测试群", "native_group_id": "one@chatroom",
-                     "expected_binding": "binding", "archive_path": str(path), "account_dir": str(account)}],
+                     "expected_binding": "binding", "archive_path": str(path), "account_dir": str(account),
+                     "group_ids": []}],
     }), encoding="utf-8")
     cmd = StdioServerParameters(command=sys.executable,
                                 args=["-B", "-m", "qq_wechat_reader.archive_mcp", "--config", str(config)])
@@ -60,14 +61,25 @@ def test_independent_mcp_imports_queries_and_downloads_without_desktop(tmp_path)
                 assert {t.name for t in (await session.list_tools()).tools} == {
                     "list_groups", "search_messages", "get_message_context", "search_shares",
                     "update_messages", "download_attachment", "start_collection", "start_archive_import",
+                    "discover_source_groups", "add_group",
                 }
 
-                async def call(name, **args):
-                    result = await session.call_tool(name, args)
+                async def call(tool, **args):
+                    result = await session.call_tool(tool, args)
                     assert not result.is_error, result.content
                     return result.structured_content
 
                 scope = {"source_id": "wechat", "group_id": "group"}
+                candidates = await call("discover_source_groups", platform="wechat", name="测试")
+                assert candidates["total"] == 1
+                assert candidates["groups"][0]["group_id"] == "group"
+                assert not candidates["groups"][0]["collection_enabled"]
+                assert (await call("add_group", source_id="wechat", group_id="other"))["status"] == "upstream_required"
+                assert (await session.call_tool("update_messages", scope)).is_error
+                assert (await call("add_group", **scope))["status"] == "added"
+                assert (await call("add_group", **scope))["status"] == "already_enabled"
+                candidates = await call("discover_source_groups", platform="wechat", name="测试")
+                assert candidates["groups"][0]["collection_enabled"]
                 batch = await call("update_messages", **scope, date_from=today.isoformat())
                 assert batch["inserted"] == 2
                 assert (await call("update_messages", **scope, date_from=today.isoformat()))["skipped"] == 2

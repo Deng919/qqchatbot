@@ -51,6 +51,8 @@ qq-wechat-reader --config reader.json run --interval 600
 
 启用独立自启时，用 Windows 计划任务启动[后台脚本](../scripts/run_reader_archive_task.py)，传入脚本绝对路径、`--config` 和配置绝对路径。使用 `pythonw.exe`，选择当前用户登录时触发、失败重试和禁止多开。需要 MCP 的 `start_archive_import()` 手动触发时，将任务名和配置的 `windows_task` 同时设为 `QQWeChatReader-ArchiveImport`。配置可用 `interval_seconds` 和 `window_days` 控制周期和初始回查，用 QQ 来源的 `group_ids` 限定同步群。微信上游仍通过单独的采集计划运行。
 
+如果需要通过 Codex 增加归档群，在 [MCP](archive-mcp.md#添加要归档的群)中查找该群并调用 `add_group`。新增范围保存在独立库，运行中的定时任务下一轮读取。微信新群需要先配置自己的可读上游归档。
+
 ## Python 示例
 
 下面的代码复用上面的 JSON，只查示例微信群，打印时间、展示名和消息 ID。`Path` 用于传入归档路径。读取器统一入口为 `WeChatReader`，只读原文时无需附件目录。

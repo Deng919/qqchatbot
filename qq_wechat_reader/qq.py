@@ -83,6 +83,11 @@ class NTQQCollector:
     # Group discovery
     # ------------------------------------------------------------------
 
+    def group_names(self) -> dict[int, str]:
+        """Read the group directory without opening any message database."""
+        self._load_group_names()
+        return dict(self._group_names or {})
+
     def discover_groups(self) -> list[dict]:
         """Return groups from group_info.db with message counts.
 
