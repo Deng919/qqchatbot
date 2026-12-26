@@ -12,6 +12,7 @@
 - 当前产品按收集、归档、查阅和整理四层组织。`qq_wechat_reader.worker` 是独立归档循环的唯一实现，CLI、Windows 计划和分享包脚本都复用它。主窗口是可选的阅读和整理界面。
 - 工作器默认最多等待归档锁 180 秒，超时写入 `collection-status.json` 的 `pipeline_busy` 并进入下一轮。来源刷新异常时可以从状态文件判断是来源失败还是锁占用。
 - 配置群不在当前 QQ 群目录时，`ReaderService.sync_all` 返回 `group_not_in_catalog`。历史独立归档保留，排查时核对客户端当前群号和群列表。
+- 2026-12-15 流程审计补齐失败定位闭环。工作器的 `collection-status.json` 现在按来源保存 `failed_groups`，包含群号、已知群名和故障码；`start_archive_import` 的上一轮导入结果会透传这份明细。缺失群不会被自动删除，仍需明确核对后再改配置。
 
 ## 开发交接
 

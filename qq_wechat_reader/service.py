@@ -130,7 +130,12 @@ class ReaderService:
                 continue
             requested = self.allowed_groups(source) or frozenset()
             for missing_id in sorted(requested - {group.group_id for group in groups}):
+                row = self.store.connection.execute(
+                    "SELECT name FROM reader_groups WHERE source_id=? AND group_id=?",
+                    (source.source_id, missing_id),
+                ).fetchone()
                 results.append({"source_id": source.source_id, "group_id": missing_id,
+                                "group_name": row["name"] if row else "",
                                 "status": "unavailable", "error_code": "group_not_in_catalog"})
             for group in groups:
                 try:

@@ -256,10 +256,17 @@ def _last_import(settings):
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
         at = datetime.fromisoformat(report["updated_at"])
-        sources = report["sources"].values()
-        return {"at": at.isoformat(), "inserted": sum(int(x["inserted"]) for x in sources),
-                "groups_ok": sum(int(x["success"]) for x in sources),
-                "groups_failed": sum(int(x["failed"]) for x in sources)}
+        sources = report["sources"]
+        result = {"at": at.isoformat(), "inserted": sum(int(x["inserted"]) for x in sources.values()),
+                  "groups_ok": sum(int(x["success"]) for x in sources.values()),
+                  "groups_failed": sum(int(x["failed"]) for x in sources.values())}
+        failed_groups = []
+        for source_id, summary in sources.items():
+            for item in summary.get("failed_groups", []):
+                failed_groups.append({"source_id": source_id, **item})
+        if failed_groups:
+            result["failed_groups"] = failed_groups
+        return result
     except (OSError, ValueError, AttributeError, KeyError, TypeError):
         return None
 

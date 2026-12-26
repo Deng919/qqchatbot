@@ -140,3 +140,17 @@ def test_each_start_targets_its_own_windows_task(tmp_path, monkeypatch):
         ["schtasks.exe", "/Run", "/TN", "QQWeChatReader-ArchiveImport"],
         ["schtasks.exe", "/Run", "/TN", "QQDigest-WeChatArchive"],
     ]
+
+
+def test_last_import_exposes_failed_group_identity(tmp_path):
+    from qq_wechat_reader.archive_mcp import _last_import
+
+    (tmp_path / "collection-status.json").write_text(json.dumps({
+        "updated_at": "2026-12-14T08:00:00+00:00",
+        "sources": {"qq-local": {"inserted": 0, "success": 1, "failed": 1,
+                                   "failed_groups": [{"group_id": "881292066", "name": "",
+                                                      "error_code": "group_not_in_catalog"}]}},
+    }), encoding="utf-8")
+    result = _last_import({"store_path": str(tmp_path / "reader.sqlite")})
+    assert result["failed_groups"] == [{"source_id": "qq-local", "group_id": "881292066",
+                                        "name": "", "error_code": "group_not_in_catalog"}]

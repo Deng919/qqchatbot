@@ -20,12 +20,19 @@ def record_status(settings: dict, results: list[dict]) -> None:
     payload = {"updated_at": datetime.now(timezone.utc).isoformat(), "sources": {}}
     for item in results:
         summary = payload["sources"].setdefault(
-            item["source_id"], {"inserted": 0, "success": 0, "failed": 0, "errors": []},
+            item["source_id"], {"inserted": 0, "success": 0, "failed": 0, "errors": [],
+                                 "failed_groups": []},
         )
         summary["inserted"] += item.get("inserted", 0)
         summary["success" if item["status"] == "success" else "failed"] += 1
         if item.get("error_code"):
             summary["errors"].append(item["error_code"])
+        if item.get("status") != "success" and item.get("group_id"):
+            summary["failed_groups"].append({
+                "group_id": str(item["group_id"]),
+                "name": str(item.get("group_name") or ""),
+                "error_code": str(item.get("error_code") or "sync_failed"),
+            })
     target = status_path(settings)
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = target.with_suffix(".tmp")

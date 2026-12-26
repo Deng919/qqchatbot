@@ -117,6 +117,22 @@ def test_added_qq_group_is_included_on_next_cycle_of_existing_service(tmp_path):
         assert again["100"]["inserted"] == 0 and again["100"]["skipped"] == 1
 
 
+def test_sync_all_identifies_a_configured_group_missing_from_current_catalog(tmp_path):
+    qq = make_qq(tmp_path)
+    settings = {"store_path": str(tmp_path / "reader.sqlite"),
+                "sources": [{"kind": "qq", "source_id": "qq-local", "account_id": "10001",
+                             "db_dir": str(qq), "group_ids": ["100", "881292066"]}]}
+    now = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    from qq_wechat_reader.cli import open_service
+
+    with open_service(settings) as service:
+        results = service.sync_all(window_days=365, now=now)
+    missing = next(item for item in results if item.get("group_id") == "881292066")
+    assert missing == {"source_id": "qq-local", "group_id": "881292066",
+                       "group_name": "", "status": "unavailable",
+                       "error_code": "group_not_in_catalog"}
+
+
 def test_cli_read_outputs_each_message_as_jsonl(tmp_path):
     archive = make_wechat(tmp_path)
     config = tmp_path / "reader.json"
@@ -290,4 +306,22 @@ def test_archive_worker_records_a_busy_source_instead_of_waiting_forever(tmp_pat
     assert worker.run(settings, once=True) == 1
     status = json.loads((tmp_path / "collection-status.json").read_text(encoding="utf-8"))
     assert status["sources"]["wechat:test"]["errors"] == ["pipeline_busy"]
+
+
+def test_archive_worker_keeps_failed_group_identity_in_status(tmp_path):
+    from qq_wechat_reader.worker import run
+
+    source_path = make_qq(tmp_path)
+    settings = {
+        "store_path": str(tmp_path / "worker.sqlite"),
+        "window_days": 365,
+        "interval_seconds": 1,
+        "sources": [{"kind": "qq", "source_id": "qq-local", "account_id": "10001",
+                     "db_dir": str(source_path), "group_ids": ["100", "881292066"]}],
+    }
+    assert run(settings, once=True) == 1
+    status = json.loads((tmp_path / "collection-status.json").read_text(encoding="utf-8"))
+    assert status["sources"]["qq-local"]["failed_groups"] == [{
+        "group_id": "881292066", "name": "", "error_code": "group_not_in_catalog",
+    }]
 
