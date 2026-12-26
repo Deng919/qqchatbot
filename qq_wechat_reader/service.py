@@ -130,7 +130,8 @@ class ReaderService:
                 continue
             requested = self.allowed_groups(source) or frozenset()
             for missing_id in sorted(requested - {group.group_id for group in groups}):
-                results.append({"source_id": source.source_id, "group_id": missing_id, "status": "unavailable"})
+                results.append({"source_id": source.source_id, "group_id": missing_id,
+                                "status": "unavailable", "error_code": "group_not_in_catalog"})
             for group in groups:
                 try:
                     results.append(self._sync(source.source_id, group.group_id, window_days, now))
