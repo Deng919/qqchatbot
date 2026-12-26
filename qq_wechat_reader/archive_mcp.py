@@ -284,7 +284,7 @@ def start_upstream(settings, platform):
 
 def create_server(settings):
     zone = ZoneInfo(settings.get("timezone", "Asia/Shanghai"))
-    server = MCPServer("qq-wechat-reader", version="0.2.2",
+    server = MCPServer("qq-wechat-reader", version="0.2.3",
                        instructions="查独立 QQ/微信归档。用 source_id 和 group_id 限定群。"
                                     "只有用户要求时才更新、保存附件或启动计划。"
                                     "添加群时先用 discover_source_groups 核对群号，只有用户明确要求才调用 add_group。"
