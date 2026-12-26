@@ -10,7 +10,6 @@ from .adapters import QQReader, WeChatSourceConfig
 from .wechat_reader import WeChatReader
 from .service import ReaderService
 from .store import MessageStore
-from .runtime import UnifiedArchiveRuntime
 
 
 def load_settings(config_path: Path):
@@ -80,7 +79,15 @@ def main(argv=None) -> int:
     run.add_argument("--interval", type=int, default=600, help="两次采集之间的秒数")
     run.add_argument("--once", action="store_true", help="只采集一轮后退出")
     args = parser.parse_args(argv)
-    service = make_service(load_settings(args.config))
+    settings = load_settings(args.config)
+    if args.command == "run":
+        from .worker import run
+        runtime_settings = {**settings, "interval_seconds": args.interval, "window_days": args.days}
+        run(runtime_settings, once=args.once,
+            on_cycle=lambda result: print(json.dumps(result, ensure_ascii=False), flush=True))
+        return 0
+
+    service = make_service(settings)
     try:
         if args.command == "discover":
             print(json.dumps([{
@@ -107,11 +114,7 @@ def main(argv=None) -> int:
         elif args.command == "sync":
             print(json.dumps(service.sync_all(window_days=args.days, now=datetime.now(timezone.utc)), ensure_ascii=False))
         else:
-            runtime = UnifiedArchiveRuntime(service, interval_seconds=args.interval, window_days=args.days)
-            if args.once:
-                print(json.dumps(runtime.collect_once(), ensure_ascii=False))
-            else:
-                runtime.run(on_cycle=lambda result: print(json.dumps(result, ensure_ascii=False), flush=True))
+            raise AssertionError("run is handled before opening a service")
     finally:
         if service.store:
             service.store.close()

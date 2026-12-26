@@ -2,7 +2,7 @@
 
 更新于 2026-12-15。
 
-日常的 `qq-digest` MCP 注册名指向 `qq_wechat_reader.archive_mcp`。它与独立定时导入共用 `reader.sqlite`，无需运行 QQ Digest、打开桌面窗口或配置旧项目。旧桌面主库保留为已有报告和历史资料的来源。
+日常的 `qq-digest` MCP 注册名指向 `qq_wechat_reader.archive_mcp`。它与独立归档工作器共用 `reader.sqlite`，无需运行 QQ Digest 或打开桌面窗口。旧桌面主库保留为已有报告和历史资料的来源。
 
 ## 注册独立 MCP
 
@@ -33,6 +33,8 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 查分享用起止日期、`kind`、`query`、`sender` 或 `extension` 限定范围。查单日时，分享搜索传相同起止日。上下文保持同一 `source_id`、`group_id`、`msg_id`，用 `first_id` 或 `last_id` 作翻页游标。查看附近发言时，留意更正或补充。
 
 补导日期含首尾，返回已写入和去重条数。QQ 来源是已可读取的本地数据，微信来源是既有上游归档。
+
+命令行 `qq-wechat-reader --config reader.json run` 和 Windows 的 `run_reader_archive_task.py` 都调用同一个归档工作器。工作器负责同步锁、周期、去重和 `collection-status.json`，因此不会再出现两个入口各自维护一套循环的问题。
 
 ## 添加要归档的群
 

@@ -1,6 +1,6 @@
 # QQ Digest 项目记忆
 
-更新于 2026-12-24。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。
+更新于 2026-12-15。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。
 
 ## 产品决定
 
@@ -9,6 +9,8 @@
 - 普通群、二手群分别整理。归档问答、提醒规则、话题跟踪和待办收件箱不作为当前产品入口。来源健康警示保留。私聊机器人和其他外部采集实验不属于此项目的常规归档。
 - Cockpit 为统一 AI 渠道。本地查原文不依赖模型。MyCortex 自动保存按群选择，默认关闭。模型输入、备份、日志和真实配置均按私人数据处理。
 - 独立读取器按需加载附件。正文读取不复制原件，附件引用和实际可用性分开判断。主应用的附件处理中另有按群读取与二手图片逻辑。
+- 当前产品按收集、归档、查阅和整理四层组织。`qq_wechat_reader.worker` 是独立归档循环的唯一实现，CLI、Windows 计划和分享包脚本都复用它。主窗口是可选的阅读和整理界面。
+- 工作器默认最多等待归档锁 180 秒，超时写入 `collection-status.json` 的 `pipeline_busy` 并进入下一轮。来源刷新异常时可以从状态文件判断是来源失败还是锁占用。
 
 ## 开发交接
 
@@ -47,6 +49,7 @@
 - `discover_source_groups` 列出 QQ 可读群目录和已有绑定的微信来源，返回当前是否纳入自动归档。`add_group` 只接受明确的来源和群标识。QQ 范围可以添加当前可读群，微信新增群需先单独配置上游归档。
 - `reader_group_enrollments` 按来源、账号、群保存额外范围。`ReaderService` 每轮重新读取，与配置中的 `group_ids` 合并，重复添加幂等。未提供 `group_ids` 的来源仍按默认全选处理。新增设置只影响独立归档，不写入桌面主库。
 - 本次旧项目 `python -m pytest tests/test_reader_archive_mcp.py tests/test_qq_wechat_reader.py tests/test_archive_mcp.py tests/test_application_runner.py` 25 项通过，独立仓库读取器与 MCP 专项 14 项通过。合成来源覆盖查群、重复添加和已有导入进程下一轮纳入新群。本机用 Codex 注册启动新 MCP 进程，已发现十个工具并只读验证两平台群目录。真实群范围未写入。
+- 本次整理把命令行、Windows 计划和分享包脚本收口到 `qq_wechat_reader.worker`，并让每轮统一使用 `collection.lock` 和 `collection-status.json`。新增工作器专项测试后，`tests/test_qq_wechat_reader.py tests/test_reader_archive_mcp.py tests/test_cli.py` 共 24 项通过。
 
 ## 先前文档校准的验证记录
 

@@ -1,38 +1,73 @@
-# 当前架构与验证范围
+# 当前架构
 
-更新于 2026-12-15，按本工作分支的源码核对。桌面安装包可能落后于源码，实际部署请核对运行版本与启动配置。
+更新于 2026-12-15。项目按收集、归档、查阅和整理四层运行。
 
-## 三种读取方式
+## 数据流
 
 ```text
-可读的 NTQQ 数据目录 ──┬── QQ Digest 采集与导入 ── 主归档 ── 界面、摘要、资料
-微信上游 SQLite 归档 ──┘
-       同一组可读来源 ───── qq_wechat_reader ─┬─ read 按群读取
-                                             └─ sync / run 写独立 MessageStore ── 日常 MCP
-微信客户端本地附件目录 ──── WeChatReader 按需加载 ── 附件缓存
+QQ 可读数据目录 ─── QQReader ───────┐
+                                    │
+微信上游 SQLite ─── WeChatReader ───┼─ ReaderService ── MessageStore
+                                    │                         │
+                                    │                         ├─ MCP
+                                    │                         ├─ CLI / 其他程序
+                                    │                         └─ 定时归档工作器
+                                    │
+reader.sqlite ──────────────────────┴─ QQ Digest 阅读和整理界面
 ```
 
-- 微信采集端独立维护上游归档。独立 MCP 与定时导入共用独立库。旧主应用的摘要、收藏和兼容 MCP 查看主库，旧报告仍可打开。
-- 主归档默认位于数据目录下的 `archive/archive.sqlite`。独立库由 `store_path` 指定，拥有自己的表和游标。请分开设置两个库，独立同步不会让 MCP 自动看到新消息。
-- 上游从未保存的微信消息不会出现在这两条路径中。消息和附件缓存可能在不同时间写入或清理。
+### 来源层
+
+QQ 来源是已经可以读取的本地 NTQQ 数据目录。微信来源是上游采集器写出的 SQLite 归档。来源适配器只负责读取平台数据，并保留原生定位。
+
+读取器不会从没有来源记录的地方补出消息。来源停更时，归档里的历史记录仍然可查。
+
+### 归档层
+
+`ReaderService` 负责群发现、范围核对、增量同步、游标和失败隔离。`MessageStore` 把消息、发送者字段、附件元数据、群和同步记录写入独立的 `reader.sqlite`。
+
+每条消息保留平台、账号、群、群名、消息 ID、时间、发送者、消息类型、原文、附件引用和来源定位。群名片、昵称、个人备注、QQ 号和平台原生标识分开保存。
+
+`reader_group_enrollments` 保存通过 MCP 加入的群范围。它和配置里的 `group_ids` 合并，重复添加不会产生重复设置。QQ 群需要出现在当前可读群目录。微信每个来源绑定一个群，新微信群需要先配置自己的上游归档。
+
+### 查阅层
+
+`qq_wechat_reader.archive_mcp` 是当前 MCP 入口。查询使用独立归档的只读连接。更新、下载和群范围设置是单独的操作。
+
+MCP 的当前工具包括群列表、来源群发现、原话搜索、分享搜索、消息上下文、按群补导、附件保存、加入归档范围、启动上游计划和启动归档导入计划。
+
+附件只保存元数据和本地引用。`load_attachment` 或 MCP 下载操作被明确调用时，读取器才载入或复制原件。原件被清理、指纹未匹配或图片密钥不可用时，消息仍然保留，附件状态单独返回。
+
+### 工作器层
+
+`qq_wechat_reader.worker` 是唯一的独立归档循环入口。命令行 `qq-wechat-reader ... run`、Windows 脚本和分享包脚本都调用它。
+
+每轮工作器会在有限时间内获取 `collection.lock`，读取来源，写入 `reader.sqlite`，再用原子替换更新 `collection-status.json`。QQ 来源刷新和归档导入共用同一把锁，避免 Windows 上读取快照时发生替换冲突。锁长时间被来源占用时，工作器记录 `pipeline_busy` 并进入下一轮，不会永久卡住。
+
+Windows 登录后可启动 `QQWeChatReader-ArchiveImport`。主窗口 `QQDigestDesktop` 属于可选的阅读和整理界面，不是消息更新的必要进程。
+
+## QQ Digest 界面
+
+`qq_digest` 保留阅读和整理用途，包括原始消息核对、摘要、收藏、资料候选和 MyCortex 保存。旧主库和独立 `reader.sqlite` 是两份物理存储，项目不会在没有明确导入动作时自动互写。
+
+归档问答、摘要问答、提醒规则、话题跟踪、待办收件箱和自动发送已经从当前产品入口移除。旧数据库表和兼容代码保留，用于打开历史归档和完成迁移。
 
 ## 代码入口
 
-| 任务 | 源码 | 关键约定 |
-| --- | --- | --- |
-| 启动界面 | [Web](../qq_digest/web/app.py)、[桌面](../qq_digest/desktop.py)、[CLI](../qq_digest/cli.py) | FastAPI 和 Jinja 提供页面，Windows 桌面使用 pywebview。登记版本可用 `launcher.json` 指向已有配置。 |
-| 选择来源 | [组装](../qq_digest/application_runner.py)、[微信来源](../qq_digest/collector/wechat.py)、[模块适配](../qq_digest/collector/reader_module.py) | `build_collector` 默认使用原有采集器。`reader_module_enabled` 默认关闭，开启后该工厂返回 `ReaderModuleCollector`。部分命令直接建立 NTQQ 采集器。 |
-| 同步 | [增量同步](../qq_digest/sync.py)、[后台更新](../qq_digest/background_sync.py) | 主应用 QQ 有游标时重读一段重叠时间，微信每轮按群回查天数。后台更新只同步，主窗口和微信上游可各自启停。 |
-| 查原话与分享 | [归档](../qq_digest/archive.py)、[群聊收集](../qq_digest/message_collection.py)、[MCP](../qq_digest/archive_mcp.py) | 用群及消息 ID 定位。可按文件名、后缀、链接或归档署名筛选。附近发言只作线索。 |
-| 独立开发 | [读取服务](../qq_wechat_reader/service.py)、[定时运行](../qq_wechat_reader/runtime.py)、[微信入口](../qq_wechat_reader/wechat_reader.py) | `QQReader` 和 `WeChatReader` 返回统一记录。`ReaderService.read` 查来源，`UnifiedArchiveRuntime` 反复执行同步。 |
-| 整理 | [手动摘要](../qq_digest/manual_summary.py)、[候选](../qq_digest/candidates.py)、[MyCortex](../qq_digest/mycortex.py) | 使用 Cockpit。候选保留来源，MyCortex 自动保存默认关闭。 |
+| 用途 | 入口 |
+| --- | --- |
+| 统一读取与归档 | `qq_wechat_reader/service.py` |
+| QQ 适配器 | `qq_wechat_reader/adapters/qq.py` |
+| 微信适配器 | `qq_wechat_reader/adapters/wechat.py` 与 `qq_wechat_reader/wechat_reader.py` |
+| 独立归档循环 | `qq_wechat_reader/worker.py` |
+| 命令行 | `qq_wechat_reader/cli.py` |
+| MCP | `qq_wechat_reader/archive_mcp.py` |
+| 原始消息界面 | `qq_digest/web/app.py`、`qq_digest/message_collection.py` |
+| 摘要与资料整理 | `qq_digest/manual_summary.py`、`qq_digest/candidates.py`、`qq_digest/knowledge_library.py` |
 
-## 网络与数据边界
+## 运行边界
 
-- 普通群头像浏览用本地缓存。「设置 → 外观 → 更新群头像」会把已添加的 QQ 群号发给腾讯头像服务。微信不参与此操作。
-- 独立读取器不会自动下载远程附件。主应用的群设置中，读取图片和文件默认关闭。开启后，导入过程可处理对应附件，图片和扫描页可能交给 Cockpit 识别。二手信息页还可能尝试从腾讯补取缺失的图片。
-- MCP 的查询使用只读连接。按群更新复用前后台存储锁，从可读来源补导消息。按需下载在核对原消息和附件校验值后保存本机副本。调用客户端能看到返回内容，备份和下载文件按私人数据保管。
-
-## 验证范围
-
-本次专项测试及已复现的首次设置问题见[项目记忆](../MEMORY.md)。微信真实图片的指纹匹配、Windows 登录后的进程状态和当前安装包均不能从源码测试推断。检查实际消息是否更新请看[来源排查](source-health.md)。
+- 主窗口可以关闭，独立归档工作器仍可运行。
+- AI 只处理已经选定的归档内容，不能读取未采集的消息。
+- 网络请求只用于已配置的头像服务或用户明确要求的外部能力。消息原文、数据库和附件按本机私人数据处理。
+- 历史设计、审计和验收文档保留在 `docs/superpowers` 和按日期命名的文档中，它们只描述当时状态。

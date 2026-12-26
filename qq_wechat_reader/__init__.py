@@ -13,6 +13,7 @@ from .attachments import AttachmentResolution, AttachmentResolver, AttachmentUna
 from .wechat_reader import WeChatReader
 from .wechat_native import WeChatNativeAttachmentProvider
 from .runtime import UnifiedArchiveRuntime
+from .worker import run as run_archive_worker
 
 __all__ = [
     "GroupRecord",
@@ -29,5 +30,6 @@ __all__ = [
     "WeChatReader",
     "WeChatNativeAttachmentProvider",
     "UnifiedArchiveRuntime",
+    "run_archive_worker",
 ]
 

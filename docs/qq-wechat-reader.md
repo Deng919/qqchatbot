@@ -49,7 +49,7 @@ qq-wechat-reader --config reader.json run --interval 600
 
 首次同步默认回看 30 天，有游标后从游标时间前 60 分钟重读，按平台、账号、群和消息 ID 去重。增大 `--days` 不会重置现有游标。`read --archived` 从独立库回放，而普通 `read` 查当前来源。Python 程序可调用 `MessageStore.read(source_id, group_id, start, end)` 回放同一归档。
 
-启用独立自启时，用 Windows 计划任务启动[后台脚本](../scripts/run_reader_archive_task.py)，传入脚本绝对路径、`--config` 和配置绝对路径。使用 `pythonw.exe`，选择当前用户登录时触发、失败重试和禁止多开。需要 MCP 的 `start_archive_import()` 手动触发时，将任务名和配置的 `windows_task` 同时设为 `QQWeChatReader-ArchiveImport`。配置可用 `interval_seconds` 和 `window_days` 控制周期和初始回查，用 QQ 来源的 `group_ids` 限定同步群。微信上游仍通过单独的采集计划运行。
+启用独立自启时，用 Windows 计划任务启动[后台脚本](../scripts/run_reader_archive_task.py)，传入脚本绝对路径、`--config` 和配置绝对路径。脚本和 `qq-wechat-reader ... run` 共用 `qq_wechat_reader.worker`，会加锁、同步、写入 `collection-status.json` 并按周期继续运行。锁默认最多等待 180 秒，可在配置中用 `pipeline_lock_timeout_seconds` 调整。超时会记录 `pipeline_busy` 并继续下一轮。使用 `pythonw.exe`，选择当前用户登录时触发、失败重试和禁止多开。需要 MCP 的 `start_archive_import()` 手动触发时，将任务名和配置的 `windows_task` 同时设为 `QQWeChatReader-ArchiveImport`。配置可用 `interval_seconds` 和 `window_days` 控制周期和初始回查，用 QQ 来源的 `group_ids` 限定同步群。微信上游仍通过单独的采集计划运行。
 
 如果需要通过 Codex 增加归档群，在 [MCP](archive-mcp.md#添加要归档的群)中查找该群并调用 `add_group`。新增范围保存在独立库，运行中的定时任务下一轮读取。微信新群需要先配置自己的可读上游归档。
 

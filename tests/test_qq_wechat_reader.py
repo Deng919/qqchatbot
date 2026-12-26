@@ -242,3 +242,52 @@ def test_unified_runtime_collects_and_runs_reader_in_one_process(tmp_path):
     finally:
         store.close()
 
+
+def test_archive_worker_is_the_single_locked_entrypoint(tmp_path):
+    from qq_wechat_reader.worker import run
+
+    source_path = make_wechat(tmp_path)
+    settings = {
+        "store_path": str(tmp_path / "worker.sqlite"),
+        "window_days": 365,
+        "interval_seconds": 1,
+        "sources": [{
+            "kind": "wechat", "source_id": "wechat:test", "account_id": "wx-account",
+            "group_id": "internal-1", "native_group_id": "wx@chatroom",
+            "group_name": "微信 synthetic", "archive_path": str(source_path),
+        }],
+    }
+    cycles = []
+    assert run(settings, once=True, on_cycle=cycles.append) == 1
+    assert cycles[0][0]["inserted"] == 1
+    status = json.loads((tmp_path / "collection-status.json").read_text(encoding="utf-8"))
+    assert status["sources"]["wechat:test"]["success"] == 1
+
+
+def test_archive_worker_records_a_busy_source_instead_of_waiting_forever(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from qq_wechat_reader import worker
+
+    source_path = make_wechat(tmp_path)
+    settings = {
+        "store_path": str(tmp_path / "worker.sqlite"),
+        "window_days": 365,
+        "interval_seconds": 1,
+        "pipeline_lock_timeout_seconds": 1,
+        "sources": [{
+            "kind": "wechat", "source_id": "wechat:test", "account_id": "wx-account",
+            "group_id": "internal-1", "native_group_id": "wx@chatroom",
+            "group_name": "微信 synthetic", "archive_path": str(source_path),
+        }],
+    }
+
+    @contextmanager
+    def busy_lock(*args, **kwargs):
+        raise TimeoutError("synthetic busy")
+        yield
+
+    monkeypatch.setattr(worker, "pipeline_lock", busy_lock)
+    assert worker.run(settings, once=True) == 1
+    status = json.loads((tmp_path / "collection-status.json").read_text(encoding="utf-8"))
+    assert status["sources"]["wechat:test"]["errors"] == ["pipeline_busy"]
+
