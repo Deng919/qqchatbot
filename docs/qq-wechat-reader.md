@@ -35,6 +35,8 @@ QQ 来源 ID 为 `qq:账号标识`。微信原样使用 `source_id`，每个微�
 
 Discord Desktop 缓存中能分类的文字频道、公告频道、线程和论坛帖子会作为独立群条目。帖子首条消息和楼内回复都保存到同一个 `group_id`。默认扫描带有 Discord 路由的缓存文件，`full_cache` 用于扩大到全部候选缓存文件。缓存中已经存在的附件可以在配置 `attachment_cache_dir` 后，通过 `load_attachment` 或 MCP 的附件保存工具复制出来。缓存被 Discord 清理后，消息仍保留，附件状态会显示为缺失。
 
+读取 Chromium Block Cache 需要项目依赖的 `ccl_chromium_reader`。执行 `python -m pip install -e .` 时会自动安装。读取器会复制被 Discord 占用的 `Cache_Data/data_*` 文件到 `snapshot_cache_dir` 后解析，不会修改 Discord 原目录。
+
 本地缓存不是服务器完整历史。需要更多内容时，在 Discord Desktop 中打开目标服务器和论坛帖子，向上滚动加载需要的历史，再运行 `qq-wechat-reader --config reader.json run --once`。持续浏览时可以让 `run --interval 30` 轮询导入，后续轮次按文件变化和消息 ID 增量去重。Discrawl 的 wiretap 也将本地缓存定义为已被 Desktop 缓存的消息证据，而不是完整实时历史。[wiretap 说明](https://github.com/openclaw/discrawl/blob/main/docs/guides/wiretap.md)
 
 ## 先查一条，再决定是否同步

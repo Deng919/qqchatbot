@@ -26,6 +26,8 @@
       "desktop_path": "C:/Users/YOUR_USER/AppData/Roaming/discord",
       "guild_id": "",
       "attachment_cache_dir": "D:/Cache/QQWeChatReader/discord-attachments",
+      "snapshot_cache_dir": "D:/Cache/QQWeChatReader/discord-snapshots",
+      "parse_block_cache": true,
       "full_cache": true,
       "include_dms": true
     }

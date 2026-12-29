@@ -43,6 +43,8 @@ def make_service(config, *, writable=True):
                 full_cache=bool(item.get("full_cache", False)),
                 include_dms=bool(item.get("include_dms", True)),
                 attachment_cache_dir=Path(item["attachment_cache_dir"]) if item.get("attachment_cache_dir") else None,
+                snapshot_cache_dir=Path(item["snapshot_cache_dir"]) if item.get("snapshot_cache_dir") else None,
+                parse_block_cache=bool(item.get("parse_block_cache", True)),
             )))
         else:
             raise ValueError(f"unsupported source kind: {kind}")

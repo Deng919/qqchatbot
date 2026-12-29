@@ -10,6 +10,7 @@
 - Cockpit 为统一 AI 渠道。本地查原文不依赖模型。MyCortex 自动保存按群选择，默认关闭。模型输入、备份、日志和真实配置均按私人数据处理。
 - 独立读取器按需加载附件。正文读取不复制原件，附件引用和实际可用性分开判断。主应用的附件处理中另有按群读取与二手图片逻辑。Discord 附件保存本地缓存引用和 CDN 元数据，显式加载时只从 Discord Desktop 缓存复制到配置目录。
 - Discord 通过 `DiscordDesktopReader` 扫描本机 Desktop 缓存。普通频道、公告频道和线程作为归档群，论坛频道中的每个帖子作为独立归档群，帖子正文和回复共享同一 `group_id`。同步仍复用 `ReaderService` 的时间窗口、60 分钟回查、消息 ID 去重和游标，不使用 Bot Token 或 Discord API。
+- Discord 本地来源已接入 Chromium Block Cache 解析。`ccl_chromium_reader` 作为项目依赖安装，读取器使用 Windows 文件复制快照读取被 Discord 占用的 `data_*` 文件。每轮同步只扫描一次，下一轮显式刷新，避免按频道重复扫描。
 - 当前产品按收集、归档、查阅和整理四层组织。`qq_wechat_reader.worker` 是独立归档循环的唯一实现，CLI、Windows 计划和分享包脚本都复用它。主窗口是可选的阅读和整理界面。
 - 工作器默认最多等待归档锁 180 秒，超时写入 `collection-status.json` 的 `pipeline_busy` 并进入下一轮。来源刷新异常时可以从状态文件判断是来源失败还是锁占用。
 - 配置群不在当前 QQ 群目录时，`ReaderService.sync_all` 返回 `group_not_in_catalog`。历史独立归档保留，排查时核对客户端当前群号和群列表。
@@ -62,6 +63,7 @@
 - `tests/test_discord_reader.py tests/test_qq_wechat_reader.py tests/test_reader_archive_mcp.py tests/test_archive_mcp.py` 共 29 项通过。测试覆盖论坛帖子发现、正文、回复、Chromium 简单缓存、gzip JSON、附件复制、SQLite 去重和游标推进。真实 Discord 缓存扫描已做只读探测，缓存内容本身可能不完整。
 - 2026-12-29 用当前 Windows Discord Desktop 目录做只读探测，`full_cache=true` 扫描 886 个候选文件，识别 444 个频道元数据、22 个消息群和 22 条消息。默认路由筛选模式未发现消息，当前客户端缓存需要 `full_cache=true` 才能覆盖这些记录。
 - Discord Desktop 来源只能归档客户端已经缓存的消息。需要更多论坛历史时，先在客户端打开并滚动目标帖子，再用 `run --once` 或较短间隔的 `run` 增量导入。不能把本地缓存数量当成服务器完整历史。
+- 2026-12-29 接入 Chromium Block Cache 后，用当前 Windows Discord Desktop 目录只读验证到 2486 条消息、154 个以上可读群条目，最新消息时间到 2026-12-29 07:17 UTC。通过独立归档入口同步验证写入 2486 条消息，161 个群同步结果全部成功。测试和验证均未使用 Bot Token 或 Discord API。
 
 ## 先前文档校准的验证记录
 

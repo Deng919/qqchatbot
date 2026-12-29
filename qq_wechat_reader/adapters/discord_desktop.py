@@ -12,8 +12,14 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ctypes
 from typing import Any
 import zlib
+
+try:
+    from ccl_chromium_reader.ccl_chromium_cache import ChromiumBlockFileCache
+except ImportError:  # pragma: no cover - exercised when optional cache parser is absent
+    ChromiumBlockFileCache = None
 
 from ..attachments import AttachmentResolution, AttachmentUnavailable
 from ..models import GroupRecord, MessageRecord, SenderRecord, SourceHealth
@@ -44,6 +50,8 @@ class DiscordDesktopSourceConfig:
     full_cache: bool = False
     include_dms: bool = True
     attachment_cache_dir: Path | None = None
+    snapshot_cache_dir: Path | None = None
+    parse_block_cache: bool = True
 
 
 class DiscordDesktopAttachmentProvider:
@@ -106,15 +114,26 @@ class DiscordDesktopReader(MessageSource):
         self._raw_messages: dict[str, dict[str, Any]] = {}
         self._messages: dict[str, MessageRecord] = {}
         self._attachment_files: dict[str, tuple[Path, int]] = {}
+        self._selected_guild_id = ""
+        self._channel_history: list[str] = []
         self._scanned = False
+        self.snapshot_cache_dir = (source.snapshot_cache_dir or _default_snapshot_cache_dir()).expanduser().resolve()
         self.attachments = DiscordDesktopAttachmentProvider(self._attachment_files, source.attachment_cache_dir)
 
     def close(self) -> None:
         return None
 
+    def refresh(self) -> None:
+        self._scanned = False
+        self._scan()
+
     def _scan(self) -> None:
+        if self._scanned:
+            return
         if not self.desktop_path.is_dir():
             raise ReaderError(f"Discord Desktop 数据目录不存在: {self.desktop_path}")
+        if self.source.parse_block_cache:
+            self._scan_block_cache()
         for path in self._candidate_files():
             try:
                 info = path.stat()
@@ -127,12 +146,12 @@ class DiscordDesktopReader(MessageSource):
             self._fingerprints[key] = fingerprint
             if info.st_size <= 0 or info.st_size > max(1, int(self.source.max_file_bytes)):
                 continue
-            try:
-                data = path.read_bytes()
-            except OSError:
+            data, data_path = self._read_candidate(path)
+            if data is None:
                 continue
+            self._collect_local_route_hints(data)
             route, body, simple = cache_entry_parts(data)
-            self._collect_cached_attachment(route, body, path, simple)
+            self._collect_cached_attachment(route, body, data_path, simple)
             if path.parent.name == "Cache_Data" and not self.source.full_cache:
                 sniff = route[:1024 * 1024]
                 if not (CHANNEL_ROUTE_RE.search(sniff) or API_CHANNEL_RE.search(sniff)):
@@ -148,7 +167,111 @@ class DiscordDesktopReader(MessageSource):
                         continue
                     self._collect_value(value)
         self._rebuild_messages()
+        self._apply_local_route_fallbacks()
+        self._rebuild_messages()
         self._scanned = True
+
+    def _apply_local_route_fallbacks(self) -> None:
+        for channel_id in self._channel_history:
+            if channel_id and not self._routes.get(channel_id) and self._selected_guild_id:
+                self._routes[channel_id] = self._selected_guild_id
+
+    def _scan_block_cache(self) -> None:
+        if ChromiumBlockFileCache is None:
+            return
+        cache_root = self.desktop_path / "Cache" / "Cache_Data"
+        if not (cache_root / "index").exists() or not any(cache_root.glob("data_*")):
+            return
+        staging = self.snapshot_cache_dir / "block-cache"
+        staging.mkdir(parents=True, exist_ok=True)
+        for path in cache_root.iterdir():
+            if path.name != "index" and not path.name.startswith(("data_", "f_")):
+                continue
+            target = staging / path.name
+            try:
+                if os.name == "nt":
+                    if not ctypes.windll.kernel32.CopyFileW(str(path), str(target), False):
+                        continue
+                else:
+                    shutil.copyfile(path, target)
+            except OSError:
+                continue
+        try:
+            cache = ChromiumBlockFileCache(staging)
+        except Exception:
+            return
+        try:
+            for key in cache.keys():
+                if not _is_discord_payload_key(str(key)):
+                    continue
+                try:
+                    route = str(key).removeprefix("1/0/")
+                    search_guild = _search_guild_from_route(route)
+                    streams = cache.get_cachefile(key)
+                    for stream in streams:
+                        if not stream:
+                            continue
+                        for payload in [stream, *extract_gzip_payloads(stream, self.source.max_file_bytes)]:
+                            for raw in extract_json_values(payload):
+                                try:
+                                    value = json.loads(raw.decode("utf-8", "replace"))
+                                except (TypeError, ValueError):
+                                    continue
+                                if search_guild:
+                                    self._collect_search_routes(value, search_guild)
+                                self._collect_value(value)
+                    self._collect_block_attachment(route, streams)
+                except Exception:
+                    continue
+        except Exception:
+            return
+        finally:
+            try:
+                cache.close()
+            except Exception:
+                pass
+
+    def _collect_search_routes(self, value: Any, guild_id: str) -> None:
+        if isinstance(value, dict):
+            if _snowflake(value.get("id")) and _snowflake(value.get("channel_id")):
+                self._routes.setdefault(str(value["channel_id"]), guild_id)
+            for child in value.values():
+                self._collect_search_routes(child, guild_id)
+        elif isinstance(value, list):
+            for child in value:
+                self._collect_search_routes(child, guild_id)
+
+    def _collect_block_attachment(self, route: str, streams: list[bytes]) -> None:
+        if not _is_discord_attachment_key(route):
+            return
+        body = next((stream for stream in streams if stream), None)
+        if body is None:
+            return
+        decoded = _decode_cached_body(body)
+        target = self.snapshot_cache_dir / "media" / hashlib.sha256(route.encode()).hexdigest()
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(decoded)
+            for url in _cdn_urls_from_route(route):
+                self._attachment_files.setdefault(url, (target, 0))
+        except OSError:
+            return
+
+    def _read_candidate(self, path: Path) -> tuple[bytes | None, Path]:
+        try:
+            return path.read_bytes(), path
+        except OSError:
+            if os.name != "nt":
+                return None, path
+            snapshot = self.snapshot_cache_dir / hashlib.sha256(str(path).encode()).hexdigest()[:24] / path.name
+            try:
+                snapshot.parent.mkdir(parents=True, exist_ok=True)
+                copied = ctypes.windll.kernel32.CopyFileW(str(path), str(snapshot), False)
+                if not copied:
+                    return None, path
+                return snapshot.read_bytes(), snapshot
+            except OSError:
+                return None, path
 
     def _candidate_files(self):
         for root, dirs, files in os.walk(self.desktop_path):
@@ -179,6 +302,7 @@ class DiscordDesktopReader(MessageSource):
 
     def _collect_value(self, value: Any) -> None:
         if isinstance(value, dict):
+            self._collect_local_route_state(value)
             self._collect_channel(value)
             message = _message_candidate(value)
             if message is not None:
@@ -188,6 +312,26 @@ class DiscordDesktopReader(MessageSource):
         elif isinstance(value, list):
             for child in value:
                 self._collect_value(child)
+
+    def _collect_local_route_state(self, raw: dict[str, Any]) -> None:
+        selected_guild = raw.get("selectedGuildId")
+        if _snowflake(selected_guild):
+            self._selected_guild_id = str(selected_guild)
+        selected_channels = raw.get("selectedChannelIds")
+        if isinstance(selected_channels, dict):
+            for guild_id, channel_id in selected_channels.items():
+                guild = _snowflake(guild_id)
+                channel = _snowflake(channel_id)
+                if guild and channel:
+                    self._routes[channel] = guild
+        history = raw.get("channelHistory")
+        if isinstance(history, list):
+            self._channel_history.extend(channel for channel in (_snowflake(item) for item in history) if channel)
+
+    def _collect_local_route_hints(self, data: bytes) -> None:
+        match = re.search(rb'selectedGuildId"?\s*:\s*"?([0-9]{12,24})', data)
+        if match:
+            self._selected_guild_id = match.group(1).decode()
 
     def _collect_channel(self, raw: dict[str, Any]) -> None:
         channel_id = _snowflake(raw.get("id"))
@@ -309,6 +453,12 @@ def default_desktop_path() -> Path:
     if os.uname().sysname == "Darwin":
         return Path.home() / "Library" / "Application Support" / "discord"
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "discord"
+
+
+def _default_snapshot_cache_dir() -> Path:
+    if os.name == "nt":
+        return Path("D:/Cache/QQWeChatReader/discord-snapshots")
+    return Path.home() / ".cache" / "qq-wechat-reader" / "discord-snapshots"
 
 
 def cache_entry_parts(data: bytes) -> tuple[bytes, bytes, bool]:
@@ -443,3 +593,30 @@ def _attachment_ref(item: dict[str, Any], message_id: str) -> dict[str, Any]:
 def _safe_filename(value: str) -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", Path(str(value)).name).strip(" .")
     return (name or "attachment")[:200]
+
+
+def _is_discord_payload_key(key: str) -> bool:
+    return bool(re.search(r"/api/v[0-9]+/(?:channels/[0-9]{12,24}/(?:messages|threads)|guilds/[0-9]{12,24}/(?:messages/search|threads))", key))
+
+
+def _search_guild_from_route(route: str) -> str:
+    match = re.search(r"/api/v[0-9]+/guilds/([0-9]{12,24})/messages/search(?:\?|$)", route)
+    return match.group(1) if match else ""
+
+
+def _is_discord_attachment_key(route: str) -> bool:
+    return "/attachments/" in route and ("cdn.discordapp.com" in route or "media.discordapp.net" in route)
+
+
+def _cdn_urls_from_route(route: str) -> list[str]:
+    match = re.search(r"https?://(?:cdn\.discordapp\.com|media\.discordapp\.net)/[^\s]+", route)
+    return [match.group(0)] if match else []
+
+
+def _decode_cached_body(data: bytes) -> bytes:
+    if data.startswith(b"\x1f\x8b"):
+        try:
+            return gzip.decompress(data)
+        except (OSError, EOFError, zlib.error):
+            return data
+    return data

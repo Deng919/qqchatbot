@@ -21,7 +21,7 @@ reader.sqlite ──────────────────────
 
 QQ 来源是已经可以读取的本地 NTQQ 数据目录。微信来源是上游采集器写出的 SQLite 归档。Discord 来源是本机 Discord Desktop 缓存，读取器只扫描本地文件，不提取 Token，也不调用 Discord API。来源适配器只负责读取平台数据，并保留原生定位。
 
-`DiscordDesktopReader` 扫描 Discord Desktop 的 Chromium Cache、LevelDB 和 JSON 文件，提取能确认频道路由的消息 JSON。文字频道、公告频道、线程和论坛帖子映射为归档群，帖子正文和回复保留在同一组消息中。首次同步和后续导入都复用 `ReaderService` 的时间窗口、60 分钟回查、消息 ID 去重和游标。附件只从本地 Chromium 缓存复制，读取器不通过 CDN 补下载。
+`DiscordDesktopReader` 按 discrawl wiretap 的路径扫描 Discord Desktop 的 Chromium Block Cache、Simple Cache、LevelDB 和 JSON 文件，提取能确认频道路由的消息 JSON。文字频道、公告频道、线程和论坛帖子映射为归档群，帖子正文和回复保留在同一组消息中。每轮同步只扫描一次，下一轮开始时显式刷新，消息归档复用 `ReaderService` 的时间窗口、60 分钟回查、消息 ID 去重和游标。附件只从本地 Chromium 缓存复制，读取器不通过 CDN 补下载。
 
 读取器不会从没有来源记录的地方补出消息。来源停更时，归档里的历史记录仍然可查。
 

@@ -86,6 +86,9 @@ class ReaderService:
         if self.store is None:
             raise RuntimeError("sync requires a MessageStore")
         source = self.sources[source_id]
+        refresh = getattr(source, "refresh", None)
+        if callable(refresh):
+            refresh()
         groups = [group for group in self.source_groups(source) if group.group_id == group_id]
         if not groups:
             raise ValueError("该群不在当前来源的采集范围内")
@@ -121,6 +124,9 @@ class ReaderService:
         results = []
         for source in self.sources.values():
             try:
+                refresh = getattr(source, "refresh", None)
+                if callable(refresh):
+                    refresh()
                 groups = self.source_groups(source)
                 health = source.health()
                 self.store.register_source(source, health)
