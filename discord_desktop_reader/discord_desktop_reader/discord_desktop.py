@@ -332,6 +332,10 @@ class DiscordDesktopReader(MessageSource):
         match = re.search(rb'selectedGuildId"?\s*:\s*"?([0-9]{12,24})', data)
         if match:
             self._selected_guild_id = match.group(1).decode()
+        marker = data.find(b"channelHistory")
+        if marker >= 0:
+            window = data[marker:marker + 1200]
+            self._channel_history.extend(value.decode() for value in re.findall(rb"[0-9]{12,24}", window))
 
     def _collect_channel(self, raw: dict[str, Any]) -> None:
         channel_id = _snowflake(raw.get("id"))
