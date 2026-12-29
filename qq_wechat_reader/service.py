@@ -44,7 +44,7 @@ class ReaderService:
                 return {"status": "upstream_required", "source_id": source_id, "group_id": group_id,
                         "message": "此微信来源只绑定一个群。新群需先有自己的上游归档。"}
             return {"status": "not_found", "source_id": source_id, "group_id": group_id,
-                    "message": "当前可读 QQ 来源中没有这个群，请核对群号和快照。"}
+                    "message": "当前来源中没有这个群，请核对来源权限和群标识。"}
         allowed = self.allowed_groups(source)
         added = allowed is not None and group_id not in allowed and self.store.enroll_group(
             source_id, source.account_id, group_id,

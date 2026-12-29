@@ -14,6 +14,7 @@ from .wechat_reader import WeChatReader
 from .wechat_native import WeChatNativeAttachmentProvider
 from .runtime import UnifiedArchiveRuntime
 from .worker import run as run_archive_worker
+from .adapters import DiscordReader, DiscordSourceConfig
 
 __all__ = [
     "GroupRecord",
@@ -31,5 +32,7 @@ __all__ = [
     "WeChatNativeAttachmentProvider",
     "UnifiedArchiveRuntime",
     "run_archive_worker",
+    "DiscordReader",
+    "DiscordSourceConfig",
 ]
 

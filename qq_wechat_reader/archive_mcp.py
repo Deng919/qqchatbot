@@ -34,7 +34,7 @@ PageSize = Annotated[int, Field(ge=1, le=30)]
 Keyword = Annotated[str, Field(max_length=300)]
 Identifier = Annotated[str, Field(min_length=1, max_length=512)]
 STAMP = "julianday(timestamp)"
-SHARE_KINDS = ("file", "image", "link", "forward")
+SHARE_KINDS = ("file", "image", "video", "audio", "link", "forward")
 PLAN_NAME = "QQWeChatReader-ArchiveImport"
 WECHAT_PLAN = "QQDigest-WeChatArchive"
 
@@ -79,7 +79,7 @@ def links(*values):
 
 def references(meta):
     items = meta.get("attachments")
-    return [r for r in items if isinstance(r, dict) and r.get("kind") in ("file", "image")] if isinstance(items, (list, tuple)) else []
+    return [r for r in items if isinstance(r, dict) and r.get("kind") in ("file", "image", "video", "audio")] if isinstance(items, (list, tuple)) else []
 
 
 def forwarded(nodes, depth=0):
@@ -162,7 +162,7 @@ def public_message(row, parts=None, *, text_limit=2400, prioritize=None):
 def match_part(part, kind, needle, suffix, message_type=""):
     refs = references(part)
     addresses = part_links(part)
-    if kind in ("image", "file"):
+    if kind in ("image", "file", "video", "audio"):
         refs = [ref for ref in refs if ref["kind"] == kind]
         if not refs and message_type != kind:
             return False
@@ -406,7 +406,7 @@ def create_server(settings):
 
     @server.tool(annotations=READ_ONLY, structured_output=True)
     def search_shares(source_id: Identifier, group_id: Identifier,
-                      kind: Literal["all", "file", "image", "link", "forward"] = "all",
+                      kind: Literal["all", "file", "image", "video", "audio", "link", "forward"] = "all",
                       query: Keyword = "", sender: Keyword = "", extension: Keyword = "",
                       date_from: date | None = None, date_to: date | None = None,
                       page: Page = 1, page_size: PageSize = 15) -> dict[str, Any]:
@@ -473,7 +473,13 @@ def create_server(settings):
                 for idx, ref in enumerate(references(data)):
                     if attachment_key(ref, part, idx) == attachment_id:
                         service = make_service(settings, writable=False)
-                        return save_local_attachment(settings, service.sources.get(source_id), row, ref)
+                        try:
+                            return save_local_attachment(settings, service.sources.get(source_id), row, ref)
+                        finally:
+                            for source in service.sources.values():
+                                close = getattr(source, "close", None)
+                                if callable(close):
+                                    close()
         raise ValueError("指定附件已变化，请重新查询原消息")
 
     @server.tool(annotations=LOCAL_WRITE, structured_output=True)

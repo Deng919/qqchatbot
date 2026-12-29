@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .adapters import QQReader, WeChatSourceConfig
+from .adapters import DiscordReader, DiscordSourceConfig, QQReader, WeChatSourceConfig
 from .wechat_reader import WeChatReader
 from .service import ReaderService
 from .store import MessageStore
@@ -33,6 +33,18 @@ def make_service(config, *, writable=True):
                 attachment_cache_dir=Path(item["attachment_cache_dir"]) if item.get("attachment_cache_dir") else None,
                 wxid=str(item.get("wxid") or ""), image_key=item.get("image_key"),
                 xor_key=item.get("xor_key"), cfg_dword=item.get("cfg_dword"))))
+        elif kind == "discord":
+            sources.append(DiscordReader(DiscordSourceConfig(
+                source_id=str(item.get("source_id") or f"discord:{item['guild_id']}"),
+                account_id=str(item.get("account_id") or item["guild_id"]),
+                guild_id=str(item["guild_id"]), token=str(item.get("token") or ""),
+                token_env=str(item.get("token_env") or "DISCORD_BOT_TOKEN"),
+                guild_name=str(item.get("guild_name") or ""), api_base=str(item.get("api_base") or "https://discord.com/api/v10"),
+                attachment_cache_dir=Path(item["attachment_cache_dir"]) if item.get("attachment_cache_dir") else None,
+                include_archived=bool(item.get("include_archived", True)),
+                max_thread_pages=int(item.get("max_thread_pages", 100)),
+                request_timeout=float(item.get("request_timeout", 30)),
+            )))
         else:
             raise ValueError(f"unsupported source kind: {kind}")
         source = sources[-1]
@@ -50,6 +62,10 @@ def open_service(config):
     try:
         yield service
     finally:
+        for source in service.sources.values():
+            close = getattr(source, "close", None)
+            if callable(close):
+                close()
         if service.store:
             service.store.close()
 
@@ -116,6 +132,10 @@ def main(argv=None) -> int:
         else:
             raise AssertionError("run is handled before opening a service")
     finally:
+        for source in service.sources.values():
+            close = getattr(source, "close", None)
+            if callable(close):
+                close()
         if service.store:
             service.store.close()
     return 0

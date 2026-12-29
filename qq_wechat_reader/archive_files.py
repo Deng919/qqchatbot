@@ -92,6 +92,23 @@ def _copy(source, directory, filename, expected):
 
 def save_local_attachment(settings, source, row, ref):
     unavailable = {"status": "unavailable", "message": "本机未找到可核对的附件原件"}
+    materialize = getattr(source, "materialize_attachment", None)
+    if callable(materialize):
+        directory = _local_path(Path(settings.get("download_dir") or Path.home() / "Downloads" / "QQWeChatReader-Attachments"))
+        try:
+            cached = _local_path(Path(materialize(ref)))
+            directory.mkdir(parents=True, exist_ok=True)
+            filename = _name(ref.get("name") or cached.name)
+            target = directory / filename
+            for n in range(1000):
+                candidate = target if n == 0 else directory / f"{target.stem} ({n}){target.suffix}"
+                if not candidate.exists():
+                    candidate.write_bytes(cached.read_bytes())
+                    return {"status": "saved", "path": str(candidate), "name": candidate.name,
+                            "size_bytes": candidate.stat().st_size}
+            return {"status": "unavailable", "message": "下载目录中同名附件过多"}
+        except (OSError, ValueError, RuntimeError):
+            return {"status": "unavailable", "message": "Discord 附件下载失败"}
     expected = str(ref.get("md5") or "").lower()
     if source is None or not re.fullmatch("[0-9a-f]{32}", expected):
         return unavailable

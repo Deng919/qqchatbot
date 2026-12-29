@@ -18,6 +18,16 @@
       "account_dir": "D:/Data/WeChat/xwechat_files/YOUR_ACCOUNT",
       "attachment_cache_dir": "D:/Cache/QQWeChatReader/attachments",
       "wxid": "YOUR_WXID"
+    },
+    {
+      "kind": "discord",
+      "source_id": "discord:YOUR_GUILD_ID",
+      "account_id": "YOUR_DISCORD_BOT_ACCOUNT",
+      "guild_id": "YOUR_GUILD_ID",
+      "token_env": "DISCORD_BOT_TOKEN",
+      "attachment_cache_dir": "D:/Cache/QQWeChatReader/discord-attachments",
+      "include_archived": true,
+      "max_thread_pages": 100
     }
   ]
 }

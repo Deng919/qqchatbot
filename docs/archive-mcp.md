@@ -32,7 +32,7 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 
 查分享用起止日期、`kind`、`query`、`sender` 或 `extension` 限定范围。查单日时，分享搜索传相同起止日。上下文保持同一 `source_id`、`group_id`、`msg_id`，用 `first_id` 或 `last_id` 作翻页游标。查看附近发言时，留意更正或补充。
 
-补导日期含首尾，返回已写入和去重条数。QQ 来源是已可读取的本地数据，微信来源是既有上游归档。
+补导日期含首尾，返回已写入和去重条数。QQ 来源是已可读取的本地数据，微信来源是既有上游归档，Discord 来源通过已配置的官方 Bot API 读取服务器、频道和线程。
 
 命令行 `qq-wechat-reader --config reader.json run` 和 Windows 的 `run_reader_archive_task.py` 都调用同一个归档工作器。工作器负责同步锁、周期、去重和 `collection-status.json`，因此不会再出现两个入口各自维护一套循环的问题。
 
@@ -42,6 +42,7 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 
 - QQ 可以添加当前可读群目录里的群。省略了 `group_ids` 的来源默认已包含所有可读群。
 - 微信可以启用已有归档来源绑定的群。每个来源绑定一个群，新群需要先配置自己的上游归档。
+- Discord 可以添加 Bot 当前能看到的文字频道、线程和论坛帖子。论坛帖子会作为独立群条目，回复与帖子正文保存在同一群中。
 - 返回 `added` 后，运行中的定时导入会在下一轮读取新范围。重复添加返回 `already_enabled`。要立即导入现有消息，可另行调用 `update_messages`。
 
 新增群范围保存在独立归档库，定时导入和 MCP 应使用同一配置和库。
@@ -54,7 +55,7 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 
 启动工具检查已登记任务及其启动方式，分别返回已在运行、已请求启动、未配置或不可用。Windows 接受请求后的采集和导入结果，分别看微信上游心跳与独立库的导入记录。
 
-下载时提供包含 `attachment_id` 的原消息定位。仅当本机副本存在且校验一致才保存。QQ 在配置允许的 `attachment_roots` 内取原件，微信查已配置账号的本地文件目录。MCP 不从网址下载，缺失、过期或加密图片不会伪装为下载成功。保存位置由 `download_dir` 控制，同名文件不会覆盖。
+下载时提供包含 `attachment_id` 的原消息定位。QQ 在配置允许的 `attachment_roots` 内取原件，微信查已配置账号的本地文件目录，Discord 在配置 `attachment_cache_dir` 后从消息对应的 Discord CDN URL 下载并检查文件大小。缺失、过期或加密图片不会伪装为下载成功。保存位置由 `download_dir` 控制，同名文件不会覆盖。
 
 ## 旧 QQ Digest 归档兼容
 

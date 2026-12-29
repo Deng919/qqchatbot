@@ -12,7 +12,7 @@ class ReaderError(RuntimeError):
 
 
 class MessageSource(ABC):
-    """Common contract implemented by the QQ and WeChat adapters."""
+    """Common contract implemented by the platform source adapters."""
 
     source_id: str
     platform: str
