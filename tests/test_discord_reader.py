@@ -1,102 +1,118 @@
 from datetime import datetime, timezone
+import gzip
 import json
 
-import httpx
-
 from qq_wechat_reader import MessageStore, ReaderService
-from qq_wechat_reader.adapters import DiscordReader, DiscordSourceConfig
+from qq_wechat_reader.adapters import DiscordDesktopReader, DiscordDesktopSourceConfig
 
 
-def make_client():
-    channels = [
-        {"id": "10", "type": 15, "name": "问题讨论"},
-        {"id": "11", "type": 0, "name": "公告"},
-    ]
-    active = [{"id": "200", "type": 11, "parent_id": "10", "name": "如何配置读取器"}]
-    starter = {
-        "id": "201", "channel_id": "200", "timestamp": "2026-12-01T10:00:00+00:00",
-        "content": "论坛帖正文", "author": {"id": "u1", "username": "alice", "global_name": "Alice"},
-        "attachments": [{"id": "a1", "filename": "note.txt", "size": 3,
-                         "content_type": "text/plain", "url": "https://cdn.discord.test/a1"}],
+GUILD = "123456789012345"
+CHANNEL = "123456789012346"
+THREAD = "123456789012347"
+AUTHOR = "123456789012348"
+STARTER = "123456789012349"
+REPLY = "123456789012350"
+
+
+def write_cache(root, payloads, *, route=True):
+    cache = root / "Cache" / "Cache_Data"
+    cache.mkdir(parents=True)
+    body = " ".join(json.dumps(item, ensure_ascii=False) for item in payloads).encode()
+    prefix = f"https://discord.com/channels/{GUILD}/{CHANNEL}".encode() if route else b""
+    (cache / "f_messages").write_bytes(prefix + body)
+
+
+def source(root, tmp_path, **kwargs):
+    return DiscordDesktopReader(DiscordDesktopSourceConfig(
+        source_id="discord-desktop", account_id="desktop", desktop_path=root,
+        attachment_cache_dir=tmp_path / "attachments", **kwargs,
+    ))
+
+
+def test_local_desktop_reader_discovers_forum_thread_and_reply(tmp_path):
+    root = tmp_path / "discord"
+    write_cache(root, [
+        {"id": CHANNEL, "type": 15, "name": "问题讨论", "guild_id": GUILD},
+        {"id": THREAD, "type": 11, "name": "缓存读取", "guild_id": GUILD,
+         "parent_id": CHANNEL},
+        {"id": STARTER, "channel_id": THREAD, "guild_id": GUILD,
+         "timestamp": "2026-12-01T10:00:00Z", "content": "帖子正文",
+         "author": {"id": AUTHOR, "username": "alice", "global_name": "Alice"}},
+        {"id": REPLY, "channel_id": THREAD, "guild_id": GUILD,
+         "timestamp": "2026-12-01T10:05:00Z", "content": "回复内容",
+         "author": {"id": AUTHOR, "username": "alice"},
+         "message_reference": {"channel_id": THREAD, "message_id": STARTER}},
+    ])
+    reader = source(root, tmp_path)
+    groups = reader.discover_groups()
+    assert any(group.group_id == THREAD for group in groups)
+    rows = list(reader.read_messages(THREAD, datetime(2026, 1, 1, tzinfo=timezone.utc),
+                                     datetime(2027, 1, 1, tzinfo=timezone.utc)))
+    assert [row.message_id for row in rows] == [STARTER, REPLY]
+    assert rows[1].message_type == "reply"
+    assert rows[0].sender.display_name == "Alice"
+
+
+def test_local_reader_accepts_chromium_simple_cache_and_gzip_json(tmp_path):
+    root = tmp_path / "discord"
+    cache = root / "Cache" / "Cache_Data"
+    cache.mkdir(parents=True)
+    payload = json.dumps({
+        "id": STARTER, "channel_id": CHANNEL, "guild_id": GUILD,
+        "timestamp": "2026-12-01T10:00:00Z", "content": "压缩缓存",
+        "author": {"id": AUTHOR, "username": "alice"},
+    }).encode()
+    compressed = gzip.compress(payload)
+    key = f"https://discord.com/channels/{GUILD}/{CHANNEL}".encode()
+    header = (0xFCFB6D1BA7725C30).to_bytes(8, "little") + b"\0\0\0\0" + len(key).to_bytes(4, "little") + b"\0" * 8
+    (cache / "simple").write_bytes(header + key + compressed)
+    reader = source(root, tmp_path)
+    rows = list(reader.read_messages(CHANNEL, datetime(2026, 1, 1, tzinfo=timezone.utc),
+                                     datetime(2027, 1, 1, tzinfo=timezone.utc)))
+    assert len(rows) == 1 and rows[0].text == "压缩缓存"
+
+
+def test_local_reader_preserves_attachment_metadata_and_cached_file(tmp_path):
+    root = tmp_path / "discord"
+    file_bytes = b"local attachment"
+    cache = root / "Cache" / "Cache_Data"
+    cache.mkdir(parents=True)
+    url = "https://cdn.discordapp.com/attachments/123/456/note.txt"
+    payload = {
+        "id": STARTER, "channel_id": CHANNEL, "guild_id": GUILD,
+        "timestamp": "2026-12-01T10:00:00Z", "content": "附件",
+        "author": {"id": AUTHOR, "username": "alice"},
+        "attachments": [{"id": "456", "filename": "note.txt", "size": len(file_bytes),
+                          "content_type": "text/plain", "url": url}],
     }
-    reply = {
-        "id": "202", "channel_id": "200", "timestamp": "2026-12-01T10:05:00+00:00",
-        "content": "补充回复", "author": {"id": "u2", "username": "bob"},
-        "message_reference": {"channel_id": "200", "message_id": "201"}, "attachments": [],
-    }
-
-    def handler(request: httpx.Request):
-        path = request.url.path
-        if path == "/api/v10/guilds/g1":
-            return httpx.Response(200, json={"id": "g1", "name": "测试服务器"})
-        if path == "/api/v10/guilds/g1/channels":
-            return httpx.Response(200, json=channels)
-        if path == "/api/v10/guilds/g1/threads/active":
-            return httpx.Response(200, json={"threads": active, "members": []})
-        if path.endswith("/threads/archived/public"):
-            return httpx.Response(200, json={"threads": [], "members": [], "has_more": False})
-        if path == "/api/v10/channels/200/messages":
-            if request.url.params.get("before"):
-                return httpx.Response(200, json=[])
-            return httpx.Response(200, json=[reply, starter])
-        if path == "/a1":
-            return httpx.Response(200, content=b"abc")
-        return httpx.Response(404, json={"message": "not found"})
-
-    return httpx.Client(transport=httpx.MockTransport(handler)), starter, reply
+    message_path = cache / "message"
+    message_path.write_bytes(f"https://discord.com/channels/{GUILD}/{CHANNEL}".encode() + url.encode() + json.dumps(payload).encode())
+    key = url.encode()
+    header = (0xFCFB6D1BA7725C30).to_bytes(8, "little") + b"\0\0\0\0" + len(key).to_bytes(4, "little") + b"\0" * 8
+    (cache / "attachment").write_bytes(header + key + file_bytes)
+    reader = source(root, tmp_path)
+    rows = list(reader.read_messages(CHANNEL, datetime(2026, 1, 1, tzinfo=timezone.utc),
+                                     datetime(2027, 1, 1, tzinfo=timezone.utc)))
+    assert rows[0].attachments[0]["key"] == "discord:456"
+    assert reader.load_attachment(rows[0]).read_bytes() == file_bytes
 
 
-def test_discord_reader_discovers_forum_posts_and_replies(tmp_path):
-    client, starter, reply = make_client()
-    reader = DiscordReader(DiscordSourceConfig(
-        source_id="discord:g1", account_id="bot", guild_id="g1", token="synthetic",
-        api_base="https://discord.test/api/v10", attachment_cache_dir=tmp_path / "cache",
-    ), client=client)
-    try:
-        groups = reader.discover_groups()
-        post = next(item for item in groups if item.group_id == "200")
-        assert post.name == "#问题讨论 / 如何配置读取器"
-        rows = list(reader.read_messages("200", datetime(2026, 1, 1, tzinfo=timezone.utc),
-                                         datetime(2027, 1, 1, tzinfo=timezone.utc)))
-        assert [item.message_id for item in rows] == ["202", "201"]
-        assert rows[0].message_type == "reply"
-        assert rows[1].message_type == "text"
-        assert rows[1].sender.display_name == "Alice"
-        assert rows[1].attachments[0]["key"] == "discord:a1"
-        assert reader.load_attachment(rows[1]).read_bytes() == b"abc"
-    finally:
-        reader.close()
-
-
-def test_discord_reader_sync_is_idempotent_and_uses_cursor(tmp_path):
-    client, _, _ = make_client()
-    reader = DiscordReader(DiscordSourceConfig(
-        source_id="discord:g1", account_id="bot", guild_id="g1", token="synthetic",
-        api_base="https://discord.test/api/v10",
-    ), client=client)
+def test_local_reader_sync_is_idempotent_and_uses_existing_cursor(tmp_path):
+    root = tmp_path / "discord"
+    write_cache(root, [{
+        "id": STARTER, "channel_id": CHANNEL, "guild_id": GUILD,
+        "timestamp": "2026-12-01T10:00:00Z", "content": "本地消息",
+        "author": {"id": AUTHOR, "username": "alice"},
+    }])
+    reader = source(root, tmp_path)
     store = MessageStore(tmp_path / "reader.sqlite")
     service = ReaderService([reader], store)
     now = datetime(2026, 12, 2, tzinfo=timezone.utc)
     try:
-        first = service.sync("discord:g1", "200", window_days=30, now=now)
-        second = service.sync("discord:g1", "200", window_days=30, now=now)
-        assert (first["inserted"], first["skipped"]) == (2, 0)
-        assert (second["inserted"], second["skipped"]) == (0, 2)
-        assert store.cursor("discord:g1", "200")[1] == "202"
-        assert store.connection.execute("SELECT COUNT(*) FROM reader_messages").fetchone()[0] == 2
+        first = service.sync("discord-desktop", CHANNEL, window_days=30, now=now)
+        second = service.sync("discord-desktop", CHANNEL, window_days=30, now=now)
+        assert (first["inserted"], first["skipped"]) == (1, 0)
+        assert (second["inserted"], second["skipped"]) == (0, 1)
+        assert store.cursor("discord-desktop", CHANNEL)[1] == STARTER
     finally:
-        reader.close()
         store.close()
-
-
-def test_discord_reader_reports_missing_token_as_unavailable(tmp_path):
-    reader = DiscordReader(DiscordSourceConfig(
-        source_id="discord:g1", account_id="bot", guild_id="g1", token="",
-        api_base="https://discord.test/api/v10",
-    ))
-    try:
-        health = reader.health()
-        assert health.state == "unavailable"
-        assert health.error_code == "source_unavailable"
-    finally:
-        reader.close()

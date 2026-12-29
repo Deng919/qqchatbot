@@ -4,7 +4,7 @@
 
 ## 准备来源
 
-QQ 要有可读的 NTQQ 数据目录。微信要有上游采集器写出的兼容 SQLite 归档。Discord 要有服务器管理员安装的 Bot、`View Channels` 和 `Read Message History` 权限，并在 Bot 设置中启用 `Message Content Intent`。`run` 能定时读取这些来源，不启动 QQ、微信或 Discord 客户端。只使用需要的平台时，删去其他项即可。
+QQ 要有可读的 NTQQ 数据目录。微信要有上游采集器写出的兼容 SQLite 归档。Discord 来源读取本机 Discord Desktop 数据目录，不需要 Bot Token，也不调用 Discord API。`run` 能定时读取这些来源，不启动 QQ、微信或 Discord 客户端。只使用需要的平台时，删去其他项即可。
 
 在独立仓库或解压后的分享包根目录运行以下命令。使用 QQ Digest 源码时，在项目根目录安装，再把 [share/reader.example.json](../share/reader.example.json) 复制到仓库外的工作目录，切换到该目录执行后续命令。
 
@@ -23,16 +23,17 @@ if (-not (Test-Path reader.json)) { Copy-Item reader.example.json reader.json }
     {"kind": "wechat", "source_id": "wechat-local", "account_id": "example-account",
      "group_id": "wechat-group-1", "native_group_id": "synthetic@chatroom",
      "group_name": "示例微信群", "archive_path": "D:/Example/WeChatArchive/archive.sqlite"}
-    ,{"kind": "discord", "source_id": "discord-example", "account_id": "example-bot",
-     "guild_id": "123456789012345678", "token_env": "DISCORD_BOT_TOKEN",
-     "attachment_cache_dir": "D:/Cache/QQWeChatReader/discord-attachments"}
+    ,{"kind": "discord", "source_id": "discord-desktop", "account_id": "desktop",
+     "desktop_path": "C:/Users/YOUR_USER/AppData/Roaming/discord", "guild_id": "",
+     "attachment_cache_dir": "D:/Cache/QQWeChatReader/discord-attachments",
+     "full_cache": false, "include_dms": true}
   ]
 }
 ```
 
-QQ 来源 ID 为 `qq:账号标识`。微信原样使用 `source_id`，每个微信来源对应一个群。Discord 来源通常使用 `discord:服务器 ID`。多个来源须使用不同 ID。`group_id` 为读取器内部字符串，`native_group_id` 才用于查询微信上游。可选 `expected_binding` 用于核对预期归档绑定。Discord Token 通过 `token_env` 指定的环境变量读取，避免把凭据写入配置文件。
+QQ 来源 ID 为 `qq:账号标识`。微信原样使用 `source_id`，每个微信来源对应一个群。Discord 来源使用本地客户端目录和 `source_id`。多个来源须使用不同 ID。`group_id` 为读取器内部字符串，`native_group_id` 才用于查询微信上游。可选 `expected_binding` 用于核对预期归档绑定。`desktop_path` 默认使用 Windows 的 `%APPDATA%/discord`，也可以显式指定其他 Discord Desktop 数据目录。
 
-Discord 的普通文字频道、公告频道和可读线程会作为独立群条目。论坛频道中的每个帖子也会作为独立条目，帖子首条消息和楼内回复都保存到同一个 `group_id`。`include_archived` 控制是否枚举公开归档帖子，私有线程仍受 Discord 权限控制。附件只先保存 Discord CDN 元数据，配置 `attachment_cache_dir` 后，调用 `load_attachment` 或 MCP 的附件保存工具才下载原件。
+Discord Desktop 缓存中能分类的文字频道、公告频道、线程和论坛帖子会作为独立群条目。帖子首条消息和楼内回复都保存到同一个 `group_id`。默认扫描带有 Discord 路由的缓存文件，`full_cache` 用于扩大到全部候选缓存文件。缓存中已经存在的附件可以在配置 `attachment_cache_dir` 后，通过 `load_attachment` 或 MCP 的附件保存工具复制出来。缓存被 Discord 清理后，消息仍保留，附件状态会显示为缺失。
 
 ## 先查一条，再决定是否同步
 

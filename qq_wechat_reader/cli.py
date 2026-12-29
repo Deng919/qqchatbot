@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .adapters import DiscordReader, DiscordSourceConfig, QQReader, WeChatSourceConfig
+from .adapters import DiscordDesktopReader, DiscordDesktopSourceConfig, QQReader, WeChatSourceConfig
 from .wechat_reader import WeChatReader
 from .service import ReaderService
 from .store import MessageStore
@@ -34,16 +34,15 @@ def make_service(config, *, writable=True):
                 wxid=str(item.get("wxid") or ""), image_key=item.get("image_key"),
                 xor_key=item.get("xor_key"), cfg_dword=item.get("cfg_dword"))))
         elif kind == "discord":
-            sources.append(DiscordReader(DiscordSourceConfig(
-                source_id=str(item.get("source_id") or f"discord:{item['guild_id']}"),
-                account_id=str(item.get("account_id") or item["guild_id"]),
-                guild_id=str(item["guild_id"]), token=str(item.get("token") or ""),
-                token_env=str(item.get("token_env") or "DISCORD_BOT_TOKEN"),
-                guild_name=str(item.get("guild_name") or ""), api_base=str(item.get("api_base") or "https://discord.com/api/v10"),
+            sources.append(DiscordDesktopReader(DiscordDesktopSourceConfig(
+                source_id=str(item.get("source_id") or "discord-desktop"),
+                account_id=str(item.get("account_id") or "desktop"),
+                desktop_path=Path(item["desktop_path"]) if item.get("desktop_path") else None,
+                guild_id=str(item.get("guild_id") or ""),
+                max_file_bytes=int(item.get("max_file_bytes", 64 * 1024 * 1024)),
+                full_cache=bool(item.get("full_cache", False)),
+                include_dms=bool(item.get("include_dms", True)),
                 attachment_cache_dir=Path(item["attachment_cache_dir"]) if item.get("attachment_cache_dir") else None,
-                include_archived=bool(item.get("include_archived", True)),
-                max_thread_pages=int(item.get("max_thread_pages", 100)),
-                request_timeout=float(item.get("request_timeout", 30)),
             )))
         else:
             raise ValueError(f"unsupported source kind: {kind}")

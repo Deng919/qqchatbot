@@ -1,6 +1,6 @@
 # QQ Digest 项目记忆
 
-更新于 2026-12-29。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。本轮在独立读取器中加入 Discord Bot API 适配器，支持论坛帖子、回复、附件引用、显式附件下载和增量同步。
+更新于 2026-12-29。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。本轮将 Discord 读取改为本地 Desktop 缓存适配器，按 discrawl wiretap 思路支持论坛帖子、回复、附件引用和增量同步。
 
 ## 产品决定
 
@@ -8,8 +8,8 @@
 - 分开处理群名片、昵称、个人备注、号码与原生标识。QQ 个人备注尚未完整接入。微信上游可能只给一个显示名。禁止按同名跨平台合并。
 - 普通群、二手群分别整理。归档问答、提醒规则、话题跟踪和待办收件箱不作为当前产品入口。来源健康警示保留。私聊机器人和其他外部采集实验不属于此项目的常规归档。
 - Cockpit 为统一 AI 渠道。本地查原文不依赖模型。MyCortex 自动保存按群选择，默认关闭。模型输入、备份、日志和真实配置均按私人数据处理。
-- 独立读取器按需加载附件。正文读取不复制原件，附件引用和实际可用性分开判断。主应用的附件处理中另有按群读取与二手图片逻辑。Discord 附件保存 CDN 元数据，显式加载时下载到配置的缓存目录。
-- Discord 通过官方 Bot API 读取已授权服务器。普通频道、公告频道和线程作为归档群，论坛频道中的每个帖子作为独立归档群，帖子正文和回复共享同一 `group_id`。同步仍复用 `ReaderService` 的时间窗口、60 分钟回查、消息 ID 去重和游标。
+- 独立读取器按需加载附件。正文读取不复制原件，附件引用和实际可用性分开判断。主应用的附件处理中另有按群读取与二手图片逻辑。Discord 附件保存本地缓存引用和 CDN 元数据，显式加载时只从 Discord Desktop 缓存复制到配置目录。
+- Discord 通过 `DiscordDesktopReader` 扫描本机 Desktop 缓存。普通频道、公告频道和线程作为归档群，论坛频道中的每个帖子作为独立归档群，帖子正文和回复共享同一 `group_id`。同步仍复用 `ReaderService` 的时间窗口、60 分钟回查、消息 ID 去重和游标，不使用 Bot Token 或 Discord API。
 - 当前产品按收集、归档、查阅和整理四层组织。`qq_wechat_reader.worker` 是独立归档循环的唯一实现，CLI、Windows 计划和分享包脚本都复用它。主窗口是可选的阅读和整理界面。
 - 工作器默认最多等待归档锁 180 秒，超时写入 `collection-status.json` 的 `pipeline_busy` 并进入下一轮。来源刷新异常时可以从状态文件判断是来源失败还是锁占用。
 - 配置群不在当前 QQ 群目录时，`ReaderService.sync_all` 返回 `group_not_in_catalog`。历史独立归档保留，排查时核对客户端当前群号和群列表。
@@ -20,7 +20,7 @@
 | 变更范围 | 入口和必须保留的行为 |
 | --- | --- |
 | 来源与导入 | `application_runner.build_collector`、`sync.run_message_sync` 和 `collector/wechat.py`。微信按群绑定并回查迟到消息。独立适配开关 `reader_module_enabled` 默认关闭，不能假定 CLI 和首次设置都走该工厂。 |
-| Discord 来源 | `qq_wechat_reader/adapters/discord.py` 与 `qq_wechat_reader/cli.py`。Token 从 `token_env` 指定的环境变量读取，论坛帖子通过 active 和 public archived threads 枚举，消息和回复通过线程消息接口分页读取。 |
+| Discord 本地来源 | `qq_wechat_reader/adapters/discord_desktop.py` 与 `qq_wechat_reader/cli.py`。按 discrawl wiretap 扫描 Chromium Cache、LevelDB 和 JSON 文件，使用频道路由确认服务器范围，消息和回复从本地缓存 JSON 提取。 |
 | 独立模块 | [读取器说明](docs/qq-wechat-reader.md)。`ReaderService.read` 直读来源，`sync` 和 `UnifiedArchiveRuntime` 写独立库。微信通过 `WeChatReader` 查归档并按需读取客户端缓存。主库和独立库无自动复制。 |
 | 页面与桌面 | `web/app.py`、`desktop.py`、`background_sync.py`。Windows 登录后后台更新和主窗口自启分开。首次设置期间暂停自动任务，例行更新默认间隔 10 分钟。桌面会话按配置路径隔离。 |
 | 原文与查阅 | `message_collection.py`、`message_context.py` 和 `archive_mcp.py`。按同群消息 ID 核对来源。四个查询工具使用只读连接。更新与附件保存有单独的入口。维护[查阅 skill](skills/qq-digest-archive/SKILL.md)。 |
@@ -57,9 +57,10 @@
 
 ## 2026-12-29 Discord 读取器更新
 
-- 已实现 `qq_wechat_reader.adapters.discord.DiscordReader` 和 `DiscordSourceConfig`。官方 Bot API 用于发现可访问的频道、活跃线程和公开归档线程，论坛帖子作为独立归档群，帖子消息和回复按 Discord 消息 ID 归档。
-- 已支持 Discord 附件引用和显式下载。附件 URL、文件名、大小、MIME 类型保存在消息元数据中，配置 `attachment_cache_dir` 后由 `load_attachment` 或 MCP 下载工具写入缓存。
-- `tests/test_discord_reader.py tests/test_qq_wechat_reader.py` 共 18 项通过。测试覆盖论坛帖子发现、正文、回复、附件下载、SQLite 去重和游标推进。未连接真实 Discord 服务器，真实权限和大规模历史分页待单独验收。
+- 已实现 `qq_wechat_reader.adapters.discord_desktop.DiscordDesktopReader` 和 `DiscordDesktopSourceConfig`。读取本机 Discord Desktop 缓存中的频道元数据、帖子消息和回复，论坛帖子作为独立归档群。
+- 已支持本地 Chromium 缓存附件引用和显式复制。附件 URL、文件名、大小、MIME 类型保存在消息元数据中，配置 `attachment_cache_dir` 后由 `load_attachment` 或 MCP 下载工具复制缓存原件。
+- `tests/test_discord_reader.py tests/test_qq_wechat_reader.py tests/test_reader_archive_mcp.py tests/test_archive_mcp.py` 共 29 项通过。测试覆盖论坛帖子发现、正文、回复、Chromium 简单缓存、gzip JSON、附件复制、SQLite 去重和游标推进。真实 Discord 缓存扫描已做只读探测，缓存内容本身可能不完整。
+- 2026-12-29 用当前 Windows Discord Desktop 目录做只读探测，`full_cache=true` 扫描 886 个候选文件，识别 444 个频道元数据、22 个消息群和 22 条消息。默认路由筛选模式未发现消息，当前客户端缓存需要 `full_cache=true` 才能覆盖这些记录。
 
 ## 先前文档校准的验证记录
 

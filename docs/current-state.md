@@ -8,7 +8,7 @@
 QQ 可读数据目录 ─── QQReader ───────┐
                                     │
 微信上游 SQLite ─── WeChatReader ───┼─ ReaderService ── MessageStore
-Discord Bot API ── DiscordReader ───┘                         │
+Discord Desktop 缓存 ─ DiscordDesktopReader ─┘                │
                                     │                         │
                                     │                         ├─ MCP
                                     │                         ├─ CLI / 其他程序
@@ -19,9 +19,9 @@ reader.sqlite ──────────────────────
 
 ### 来源层
 
-QQ 来源是已经可以读取的本地 NTQQ 数据目录。微信来源是上游采集器写出的 SQLite 归档。Discord 来源是官方 Bot API，读取 Bot 已加入且有权限访问的服务器。来源适配器只负责读取平台数据，并保留原生定位。
+QQ 来源是已经可以读取的本地 NTQQ 数据目录。微信来源是上游采集器写出的 SQLite 归档。Discord 来源是本机 Discord Desktop 缓存，读取器只扫描本地文件，不提取 Token，也不调用 Discord API。来源适配器只负责读取平台数据，并保留原生定位。
 
-`DiscordReader` 将文字频道、公告频道和线程映射为归档群。论坛频道中的帖子映射为独立群，帖子正文和回复保留在同一组消息中。首次同步按时间窗口分页读取，后续用消息时间和 ID 游标重读最近 60 分钟并去重。Discord 消息附件先存 CDN 引用，显式下载时才写入配置的附件缓存。
+`DiscordDesktopReader` 扫描 Discord Desktop 的 Chromium Cache、LevelDB 和 JSON 文件，提取能确认频道路由的消息 JSON。文字频道、公告频道、线程和论坛帖子映射为归档群，帖子正文和回复保留在同一组消息中。首次同步和后续导入都复用 `ReaderService` 的时间窗口、60 分钟回查、消息 ID 去重和游标。附件只从本地 Chromium 缓存复制，读取器不通过 CDN 补下载。
 
 读取器不会从没有来源记录的地方补出消息。来源停更时，归档里的历史记录仍然可查。
 
@@ -62,7 +62,7 @@ Windows 登录后可启动 `QQWeChatReader-ArchiveImport`。主窗口 `QQDigestD
 | 统一读取与归档 | `qq_wechat_reader/service.py` |
 | QQ 适配器 | `qq_wechat_reader/adapters/qq.py` |
 | 微信适配器 | `qq_wechat_reader/adapters/wechat.py` 与 `qq_wechat_reader/wechat_reader.py` |
-| Discord 适配器 | `qq_wechat_reader/adapters/discord.py` |
+| Discord 本地适配器 | `qq_wechat_reader/adapters/discord_desktop.py` |
 | 独立归档循环 | `qq_wechat_reader/worker.py` |
 | 命令行 | `qq_wechat_reader/cli.py` |
 | MCP | `qq_wechat_reader/archive_mcp.py` |
