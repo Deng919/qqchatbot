@@ -8,6 +8,7 @@
 | --- | --- |
 | 快速运行和理解项目 | [项目首页](../README.md) |
 | 收集、归档和读取 QQ / 微信消息 | [独立读取器](qq-wechat-reader.md) |
+| 单独读取 Discord Desktop 缓存 | [Discord Desktop Reader](../discord_desktop_reader/README.md) |
 | 在 Codex 查找、更新、下载和添加群 | [MCP 指南](archive-mcp.md) |
 | 配置微信上游和附件来源 | [微信来源](wechat-sources.md) |
 | 排查来源停更或导入失败 | [来源状态](source-health.md) |

@@ -64,6 +64,7 @@
 - 2026-12-29 用当前 Windows Discord Desktop 目录做只读探测，`full_cache=true` 扫描 886 个候选文件，识别 444 个频道元数据、22 个消息群和 22 条消息。默认路由筛选模式未发现消息，当前客户端缓存需要 `full_cache=true` 才能覆盖这些记录。
 - Discord Desktop 来源只能归档客户端已经缓存的消息。需要更多论坛历史时，先在客户端打开并滚动目标帖子，再用 `run --once` 或较短间隔的 `run` 增量导入。不能把本地缓存数量当成服务器完整历史。
 - 2026-12-29 接入 Chromium Block Cache 后，用当前 Windows Discord Desktop 目录只读验证到 2486 条消息、154 个以上可读群条目，最新消息时间到 2026-12-29 07:17 UTC。通过独立归档入口同步验证写入 2486 条消息，161 个群同步结果全部成功。测试和验证均未使用 Bot Token 或 Discord API。
+- 2026-12-29 新增独立项目 `discord_desktop_reader/`。它复制 Discord Desktop 适配器、模型、SQLite Store、CLI 和轮询工作器，不依赖 QQ/微信读取器。独立项目专项测试 4 项通过，`health` 和 `sync --days 3650` 已用当前 Windows Discord Desktop 目录验证，归档写入 2486 条消息。
 
 ## 先前文档校准的验证记录
 

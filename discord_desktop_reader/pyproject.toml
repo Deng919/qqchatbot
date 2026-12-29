@@ -1,0 +1,18 @@
+[project]
+name = "discord-desktop-reader"
+version = "0.1.0"
+description = "Standalone local Discord Desktop cache reader"
+requires-python = ">=3.11"
+dependencies = [
+  "ccl_chromium_reader @ git+https://github.com/cclgroupltd/ccl_chromium_reader.git",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["discord_desktop_reader*"]
+
+[project.scripts]
+discord-desktop-reader = "discord_desktop_reader.cli:main"

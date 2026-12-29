@@ -72,6 +72,7 @@ qq-digest serve --config config/config.yaml
 - [文档索引](docs/README.md)
 - [MCP 指南](docs/archive-mcp.md)
 - [独立读取器](docs/qq-wechat-reader.md)
+- [独立 Discord Desktop 读取器](discord_desktop_reader/README.md)
 - [来源排查](docs/source-health.md)
 - [维护重点](docs/ROADMAP.md)
 - [项目记忆](MEMORY.md)

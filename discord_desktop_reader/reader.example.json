@@ -1,0 +1,17 @@
+{
+  "store_path": "D:/Data/DiscordDesktopReader/reader.sqlite",
+  "sources": [
+    {
+      "kind": "discord",
+      "source_id": "discord-desktop",
+      "account_id": "desktop",
+      "desktop_path": "C:/Users/YOUR_USER/AppData/Roaming/discord",
+      "guild_id": "",
+      "full_cache": true,
+      "include_dms": true,
+      "parse_block_cache": true,
+      "snapshot_cache_dir": "D:/Cache/DiscordDesktopReader/discord-snapshots",
+      "attachment_cache_dir": "D:/Cache/DiscordDesktopReader/discord-attachments"
+    }
+  ]
+}

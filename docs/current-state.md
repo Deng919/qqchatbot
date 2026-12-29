@@ -63,6 +63,7 @@ Windows 登录后可启动 `QQWeChatReader-ArchiveImport`。主窗口 `QQDigestD
 | QQ 适配器 | `qq_wechat_reader/adapters/qq.py` |
 | 微信适配器 | `qq_wechat_reader/adapters/wechat.py` 与 `qq_wechat_reader/wechat_reader.py` |
 | Discord 本地适配器 | `qq_wechat_reader/adapters/discord_desktop.py` |
+| 独立 Discord Desktop 项目 | `discord_desktop_reader/`，包含独立 CLI、SQLite Store 和轮询工作器 |
 | 独立归档循环 | `qq_wechat_reader/worker.py` |
 | 命令行 | `qq_wechat_reader/cli.py` |
 | MCP | `qq_wechat_reader/archive_mcp.py` |

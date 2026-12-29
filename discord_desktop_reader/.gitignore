@@ -1,0 +1,6 @@
+reader.json
+*.sqlite
+*.sqlite-*
+collection-status.json
+__pycache__/
+.pytest_cache/
