@@ -27,3 +27,13 @@ discord-desktop-reader --config reader.json run --interval 30
 读取器只能归档已经落盘到 Discord Desktop 缓存的内容。客户端进程内存中尚未写入缓存的消息，需要等 Discord 生成缓存文件后才能被下一轮扫描发现。
 
 普通频道、公告频道、线程和论坛帖子会作为归档群。论坛帖子正文和回复共享同一个 `group_id`。查询和导出可以直接读取 `reader.sqlite`。
+
+## MCP
+
+安装项目后，可以把独立 MCP 入口注册给 Codex：
+
+```powershell
+codex mcp add discord-desktop-reader -- python -m discord_desktop_reader.mcp --config (Resolve-Path reader.json)
+```
+
+MCP 提供群列表、来源健康、消息搜索、分享搜索、消息上下文、增量更新和附件保存。附件保存只复制 Discord Desktop 已经缓存到本机的原件。

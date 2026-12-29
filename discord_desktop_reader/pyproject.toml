@@ -5,6 +5,7 @@ description = "Standalone local Discord Desktop cache reader"
 requires-python = ">=3.11"
 dependencies = [
   "ccl_chromium_reader @ git+https://github.com/cclgroupltd/ccl_chromium_reader.git",
+  "mcp>=2.3,<3",
 ]
 
 [build-system]
@@ -16,3 +17,4 @@ include = ["discord_desktop_reader*"]
 
 [project.scripts]
 discord-desktop-reader = "discord_desktop_reader.cli:main"
+discord-desktop-reader-mcp = "discord_desktop_reader.mcp:main"
