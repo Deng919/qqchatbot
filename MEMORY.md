@@ -61,6 +61,7 @@
 - 已支持本地 Chromium 缓存附件引用和显式复制。附件 URL、文件名、大小、MIME 类型保存在消息元数据中，配置 `attachment_cache_dir` 后由 `load_attachment` 或 MCP 下载工具复制缓存原件。
 - `tests/test_discord_reader.py tests/test_qq_wechat_reader.py tests/test_reader_archive_mcp.py tests/test_archive_mcp.py` 共 29 项通过。测试覆盖论坛帖子发现、正文、回复、Chromium 简单缓存、gzip JSON、附件复制、SQLite 去重和游标推进。真实 Discord 缓存扫描已做只读探测，缓存内容本身可能不完整。
 - 2026-12-29 用当前 Windows Discord Desktop 目录做只读探测，`full_cache=true` 扫描 886 个候选文件，识别 444 个频道元数据、22 个消息群和 22 条消息。默认路由筛选模式未发现消息，当前客户端缓存需要 `full_cache=true` 才能覆盖这些记录。
+- Discord Desktop 来源只能归档客户端已经缓存的消息。需要更多论坛历史时，先在客户端打开并滚动目标帖子，再用 `run --once` 或较短间隔的 `run` 增量导入。不能把本地缓存数量当成服务器完整历史。
 
 ## 先前文档校准的验证记录
 
