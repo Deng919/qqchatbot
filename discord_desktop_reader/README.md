@@ -28,11 +28,17 @@ discord-desktop-reader --config reader.json run --interval 30
 
 读取器内置 [Discord History Tracker 的开源追踪模块](https://github.com/chylex/Discord-History-Tracker/tree/v47.5/app/Resources/Tracker)。追踪在已打开的 Discord 桌面客户端中读取已加载的消息、滚动加载更早的消息，并通过本机回环连接直接写入现有 SQLite。
 
-1. 运行 `discord-desktop-reader --config reader.json track`，或调用 MCP 的 `start_history_tracking`。脚本会复制到剪贴板。可用 `--group-id` 或 MCP 的 `group_id` 锁定指定帖子。
-2. 在 Discord App 完整打开目标帖子，用 `Ctrl+Shift+I` 打开开发者工具，在 `Console` 粘贴脚本并按回车，追踪会立即开始。客户端关闭快捷键时，可在启动追踪时加入 `--enable-console` 或传入 `enable_console=true`，然后重启 Discord。
-3. 默认到达帖首或发现已归档的一页时暂停。需要穿过已有历史时，在面板的 `Settings` 中把遇到已归档消息的行为设为 `Continue Tracking`。
+Windows 自动追踪需要安装 `tracking` 依赖组，可以用 `python -m pip install -e ".[tracking]"`。指定帖子 ID 后，项目用临时回环连接启动 Discord App、打开指定帖、运行内置追踪模块，结束后恢复普通客户端。若 Discord 已运行，使用 `--restart-discord` 允许重启。
 
-追踪直接存下正文、回复关系、发送者和附件引用。能匹配的本地附件文件由现有缓存归档流程留存。切换帖子时关闭当前接收器并启动新会话。CLI 可以用 `Ctrl+C` 关闭接收器，MCP 可以调用 `history_tracking_status` 和 `stop_history_tracking`。
+```powershell
+discord-desktop-reader --config reader.json track --group-id <帖子ID> --restart-discord --through-known
+```
+
+尚未归档的帖子需要额外传入 `--guild-id <服务器ID>`。也可调用 MCP 的 `start_history_tracking`，传入对应的 `group_id`、`guild_id`、`restart_discord` 和 `through_known`。默认到达帖首或读到一页已归档的消息时结束。启用 `through_known` 后会穿过已有历史，直到帖首或达到单轮 10 分钟时限。本轮状态和新增条数可用 `history_tracking_status` 查看，可用 `stop_history_tracking` 提前结束。CLI 可用 `Ctrl+C` 停止。
+
+追踪保存正文、回复关系、发送者和附件引用。配置 `attachment_cache_dir` 后，追踪默认从 Discord CDN 在后台下载附件，验证文件大小，再写入与缓存归档共用的附件目录。临时文件下载完整后才会发布，保存在本地的原件之后可以从 MCP 导出。状态包含待下载、已保存和失败数量。可用 CLI 的 `--no-download-attachments` 或 MCP 的 `download_attachments=false` 跳过主动下载。定时缓存归档仍会复制本机缓存中匹配到的附件。
+
+需要在已打开的客户端中手动启动时，使用 `track --manual` 或 MCP 的 `manual=true`，再在目标帖子的控制台运行已复制的模块。
 
 ## 数据范围
 
@@ -50,4 +56,4 @@ discord-desktop-reader --config reader.json run --interval 30
 codex mcp add discord-desktop-reader -- python -m discord_desktop_reader.mcp --config (Resolve-Path reader.json)
 ```
 
-MCP 提供群列表、来源健康、消息搜索、分享搜索、消息上下文、增量更新和附件保存。附件保存只复制 Discord Desktop 已经缓存到本机的原件。
+MCP 提供群列表、来源健康、消息搜索、分享搜索、消息上下文、增量更新和附件保存。附件导出优先从已保存的本地副本读取，包括客户端追踪下载和缓存归档得到的文件。

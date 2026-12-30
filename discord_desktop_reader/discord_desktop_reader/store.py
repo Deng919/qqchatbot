@@ -173,7 +173,8 @@ class MessageStore:
             return None, ""
         return datetime.fromisoformat(row[0]), row[1]
 
-    def ingest(self, messages: Iterable[MessageRecord]) -> tuple[int, int, MessageRecord | None]:
+    def ingest(self, messages: Iterable[MessageRecord], *,
+               fill_attachments: bool = False) -> tuple[int, int, MessageRecord | None]:
         inserted = skipped = 0
         latest: MessageRecord | None = None
         with self.connection:
@@ -196,6 +197,14 @@ class MessageStore:
                     inserted += 1
                 else:
                     skipped += 1
+                    if fill_attachments and message.attachments:
+                        self.connection.execute(
+                            """UPDATE reader_messages SET attachments_json=?
+                               WHERE platform=? AND account_id=? AND group_id=? AND message_id=?
+                                 AND attachments_json='[]'""",
+                            (json.dumps(row["attachments"], ensure_ascii=False), message.platform,
+                             message.account_id, message.group_id, message.message_id),
+                        )
         return inserted, skipped, latest
 
     def set_cursor(self, source_id: str, group_id: str, message: MessageRecord | None) -> None:

@@ -139,7 +139,7 @@ class DISCORD {
 	}
 	
 	static getMessagesFromSelectedChannel() {
-		const channelId = this.#getCurrentlySelectedChannelId();
+		const channelId = /*[CHANNEL]*/ || this.#getCurrentlySelectedChannelId();
 		return channelId ? this.#getMessages(channelId) : null;
 	}
 	
@@ -149,10 +149,9 @@ class DISCORD {
 	 */
 	static setupMessageCallback(callback) {
 		const previousMessages = new Set();
+		let previousPage;
 		
 		const onMessageElementsChanged = force => {
-			this.stopLoadingOlderMessages();
-			
 			const messages = this.getMessagesFromSelectedChannel();
 			if (!messages || !messages.ready || messages.loadingMore) {
 				return false;
@@ -163,11 +162,13 @@ class DISCORD {
 				return false;
 			}
 			
-			const hasChanged = force || !messages.hasMoreBefore || messages.some(message => !previousMessages.has(message.id));
+			const hasChanged = force || previousPage !== messages.hasMoreBefore || messages.some(message => !previousMessages.has(message.id));
 			if (!hasChanged) {
 				return false;
 			}
-			
+
+			this.stopLoadingOlderMessages();
+			previousPage = messages.hasMoreBefore;
 			previousMessages.clear();
 			for (const message of messages._array) {
 				previousMessages.add(message.id);
@@ -198,6 +199,7 @@ class DISCORD {
 			}
 			
 			if (observedElement !== null && observedElement.isConnected) {
+				onMessageElementsChanged(false);
 				return;
 			}
 			
@@ -207,8 +209,7 @@ class DISCORD {
 				console.debug("[DHT] Observed message container.");
 				observer.observe(observedElement, { childList: true });
 				
-				previousMessages.clear();
-				onMessageElementsChanged(true);
+				onMessageElementsChanged(false);
 			}
 		}, 400);
 		

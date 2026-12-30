@@ -70,14 +70,32 @@ def main(argv=None) -> int:
     run.add_argument("--days", type=int, default=30)
     run.add_argument("--interval", type=int, default=60)
     run.add_argument("--once", action="store_true")
-    track = sub.add_parser("track", help="准备 Discord 桌面客户端的内置历史追踪脚本")
+    track = sub.add_parser("track", help="在 Discord 桌面客户端追踪帖子历史")
     track.add_argument("--group-id", help="可选的频道或帖子 ID，用于锁定目标")
+    track.add_argument("--guild-id", help="不在归档中的帖子需要同时提供服务器 ID")
+    track.add_argument("--restart-discord", action="store_true", help="允许为自动追踪重启正在运行的 Discord")
+    track.add_argument("--through-known", action="store_true", help="翻过已归档的消息页继续查找更早的历史")
+    track.add_argument("--no-download-attachments", action="store_true", help="归档附件引用，跳过原件下载")
+    track.add_argument("--manual", action="store_true", help="只启动接收器，将追踪代码复制到剪贴板")
     track.add_argument("--enable-console", action="store_true", help="启用 Discord 开发者工具的快捷键")
     args = parser.parse_args(argv)
     settings = load_settings(args.config)
+    if args.command == "track" and args.group_id and not (args.manual or args.enable_console):
+        from .native_tracking import NativeTracking
+        capture = NativeTracking(settings, args.group_id, args.guild_id,
+                                 restart_discord=args.restart_discord, through_known=args.through_known,
+                                 download_attachments=not args.no_download_attachments)
+        capture.start()
+        try:
+            capture.wait()
+        except KeyboardInterrupt:
+            capture.stop()
+        result = capture.status()
+        print(json.dumps(result, ensure_ascii=False))
+        return 1 if result["status"] == "failed" else 0
     if args.command == "track":
         from .tracker import DesktopTracker, enable_desktop_console
-        tracker = DesktopTracker(settings, args.group_id)
+        tracker = DesktopTracker(settings, args.group_id, download_attachments=not args.no_download_attachments)
         try:
             if args.enable_console and enable_desktop_console(tracker.source.desktop_path):
                 print("Discord 控制台快捷键已启用，重启 Discord 后生效。", flush=True)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -99,7 +100,7 @@ class DiscordDesktopAttachmentProvider:
         return None
 
     def materialize(self, reference: dict[str, Any], *, name: str | None = None,
-                    body: bytes | None = None) -> Path:
+                    body: bytes | Iterable[bytes] | None = None) -> Path:
         if archived := self.archived_path(reference, name):
             return archived
         target = self._archive_target(reference, name)
@@ -116,8 +117,10 @@ class DiscordDesktopAttachmentProvider:
                     with source.open("rb") as input_file:
                         input_file.seek(offset)
                         shutil.copyfileobj(input_file, output_file)
-                else:
+                elif isinstance(body, bytes):
                     output_file.write(body)
+                else:
+                    output_file.writelines(body)
             if reference.get("size") not in (None, temporary.stat().st_size):
                 raise AttachmentUnavailable("本地缓存附件大小与原件不符")
             temporary.replace(target)

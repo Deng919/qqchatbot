@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 import json
@@ -16,9 +18,11 @@ from tempfile import NamedTemporaryFile
 import threading
 
 from .cli import make_service
+from .attachments import AttachmentUnavailable
 from .discord_desktop import _attachment_ref, _snowflake
 from .models import GroupRecord, MessageRecord, SenderRecord, SourceHealth
 from .store import MessageStore
+from .tracker_downloads import download_attachment
 
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -28,7 +32,8 @@ MAX_BATCH_BYTES = 8 * 1024 * 1024
 DEVTOOLS_SETTING = "DANGEROUS_ENABLE_DEVTOOLS_ONLY_ENABLE_IF_YOU_KNOW_WHAT_YOURE_DOING"
 
 
-def build_script(port: int, token: str) -> str:
+def build_script(port: int, token: str, group_id: str | None = None, *,
+                 auto_scroll: bool = False, through_known: bool = False) -> str:
     assets = files(__package__).joinpath("tracker_assets")
 
     def read(name):
@@ -37,6 +42,9 @@ def build_script(port: int, token: str) -> str:
     modules = "\n".join(read(f"{name}.js") for name in ("webpack", "discord", "dom", "settings", "gui", "state"))
     return (read("bootstrap.js").replace("/*[IMPORTS]*/", modules)
             .replace("/*[ORIGINS]*/", json.dumps(sorted(ORIGINS)))
+            .replace("/*[CHANNEL]*/", json.dumps(group_id))
+            .replace("/*[AUTOSCROLL]*/", json.dumps(auto_scroll))
+            .replace("/*[THROUGH_KNOWN]*/", json.dumps(through_known))
             .replace("= 0; /*[PORT]*/", f"= {port};")
             .replace('"/*[TOKEN]*/"', json.dumps(token))
             .replace("/*[CSS-CONTROLLER]*/", read("controller.css"))
@@ -89,45 +97,67 @@ def _name(value) -> str:
 
 
 class DesktopTracker:
-    def __init__(self, settings: dict, group_id: str | None = None):
+    def __init__(self, settings: dict, group_id: str | None = None, *, download_attachments: bool = True):
         self.store_path = settings["store_path"]
         self.source = next(iter(make_service(settings, writable=False).sources.values()))
         self.group_id = _id(group_id) if group_id else None
         self.channel: GroupRecord | None = None
         self.users: dict[str, str] = {}
+        self.batches = 0
+        self.received = 0
         self.inserted = 0
+        self.attachments_pending = 0
+        self.attachments_saved = 0
+        self.attachments_failed = 0
         self._lock = threading.Lock()
+        self._attachment_requests: set[tuple[str, str]] = set()
         self._token = secrets.token_urlsafe(32)
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self._server.tracker = self
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._downloads = (ThreadPoolExecutor(max_workers=3) if download_attachments and self.source.attachments.cache_dir
+                           else None)
 
     @property
     def port(self) -> int:
         return self._server.server_port
 
+    @property
+    def running(self) -> bool:
+        return self._thread.is_alive()
+
     def start(self, *, clipboard: bool = True) -> None:
         try:
             if clipboard:
-                copy_tracking_script(build_script(self.port, self._token))
+                copy_tracking_script(self.script())
             self._thread.start()
         except Exception:
             self._server.server_close()
             raise
 
-    def stop(self) -> None:
+    def stop(self, *, cancel_downloads: bool = False) -> None:
         if self._thread.is_alive():
             self._server.shutdown()
             self._thread.join()
         self._server.server_close()
+        with self._lock:
+            pool, self._downloads = self._downloads, None
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=cancel_downloads)
+
+    def script(self, *, auto_scroll: bool = False, through_known: bool = False) -> str:
+        return build_script(self.port, self._token, self.group_id, auto_scroll=auto_scroll, through_known=through_known)
 
     def status(self) -> dict:
         with self._lock:
             return {"status": "connected" if self.channel else "waiting_for_client",
                     "port": self.port, "group_id": self.group_id,
-                    "group_name": self.channel.name if self.channel else "", "inserted": self.inserted}
+                    "group_name": self.channel.name if self.channel else "", "batches": self.batches,
+                    "received": self.received, "inserted": self.inserted,
+                    "attachments_pending": self.attachments_pending, "attachments_saved": self.attachments_saved,
+                    "attachments_failed": self.attachments_failed}
 
-    def accept(self, endpoint: str, data) -> str:
+    def accept(self, endpoint: str, data, user_agent: str = "") -> str:
         with self._lock:
             if endpoint == "/track-channel":
                 self._select_channel(data)
@@ -141,10 +171,39 @@ class DesktopTracker:
                     identifier = _id(user["id"])
                     self.users[identifier] = _name(user.get("displayName") or user.get("name")) or identifier
                 return ""
+            messages = list(self._messages(data))
             with closing(MessageStore(self.store_path)) as store:
-                inserted, _, _ = store.ingest(self._messages(data))
+                inserted, _, _ = store.ingest(messages, fill_attachments=True)
+            self.batches += 1
+            self.received += len(data)
             self.inserted += inserted
+            if self._downloads is not None:
+                for message in messages:
+                    for reference in message.attachments:
+                        key = reference["id"], reference["url"]
+                        if key not in self._attachment_requests:
+                            self._attachment_requests.add(key)
+                            self.attachments_pending += 1
+                            future = self._downloads.submit(self._download, reference, user_agent)
+                            future.add_done_callback(self._download_cancelled)
             return "1" if inserted else "0"
+
+    def _download(self, reference: dict, user_agent: str) -> None:
+        saved = failed = False
+        try:
+            saved = download_attachment(self.source.attachments, reference, self.source.source.max_file_bytes, user_agent)
+        except (AttachmentUnavailable, HTTPException, OSError, ValueError):
+            failed = True
+        finally:
+            with self._lock:
+                self.attachments_saved += saved
+                self.attachments_failed += failed
+                self.attachments_pending -= 1
+
+    def _download_cancelled(self, future) -> None:
+        if future.cancelled():
+            with self._lock:
+                self.attachments_pending -= 1
 
     def _select_channel(self, data: dict) -> None:
         server, channel = data["server"], data["channel"]
@@ -243,7 +302,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(413)
             return
         try:
-            result = tracker.accept(self.path, json.loads(self.rfile.read(length)))
+            result = tracker.accept(self.path, json.loads(self.rfile.read(length)), self.headers.get("User-Agent", "")[:512])
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             self._reply(400, "归档拒绝了该批次。请确认 Discord 当前显示的是已选中的目标频道或帖子。")
         except (OSError, sqlite3.Error, RuntimeError) as exc:

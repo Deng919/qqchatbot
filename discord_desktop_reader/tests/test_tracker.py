@@ -1,13 +1,20 @@
 import asyncio
 from contextlib import closing
+from io import BytesIO
 import json
 import re
 import sqlite3
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import pytest
+
+from discord_desktop_reader.attachments import AttachmentUnavailable
+from discord_desktop_reader.discord_desktop import DiscordDesktopAttachmentProvider
 from discord_desktop_reader.mcp import create_server
 from discord_desktop_reader.tracker import DEVTOOLS_SETTING, enable_desktop_console
+from discord_desktop_reader.tracker_downloads import download_attachment
 
 
 SERVER = "123456789012345"
@@ -19,9 +26,22 @@ REPLY = "123456789012349"
 
 def test_embedded_tracker_archives_post_and_reply_via_loopback(tmp_path, monkeypatch):
     scripts = []
+    downloads = []
     monkeypatch.setattr("discord_desktop_reader.tracker.copy_tracking_script", scripts.append)
+    payload = b"test bytes"
+
+    def fetch(request, *, timeout):
+        downloads.append(request.full_url)
+        response = BytesIO(payload)
+        response.status = 200
+        response.headers = {"Content-Length": str(len(payload))}
+        return response
+
+    monkeypatch.setattr("discord_desktop_reader.tracker_downloads.build_opener", lambda *_: SimpleNamespace(open=fetch))
     tracker_server = create_server({"store_path": str(tmp_path / "reader.sqlite"),
-                                    "sources": [{"kind": "discord", "desktop_path": str(tmp_path)}]})
+                                    "download_dir": str(tmp_path / "exports"),
+                                    "sources": [{"kind": "discord", "desktop_path": str(tmp_path),
+                                                 "attachment_cache_dir": str(tmp_path / "files")}]})
 
     def as_renderer(port, token):
         def post(path, data, *, origin="https://discord.com", credential=token):
@@ -44,7 +64,7 @@ def test_embedded_tracker_archives_post_and_reply_via_loopback(tmp_path, monkeyp
         older = {"id": THREAD, "sender": AUTHOR, "channel": THREAD, "text": "翻页找到的正文",
                  "timestamp": 1750000000000,
                  "attachments": [{"id": "123456789012350", "name": "image.png", "size": 10,
-                                  "url": "https://cdn.discordapp.com/attachments/1/2/image.png"}]}
+                                  "url": "https://cdn.discordapp.com/attachments/123456789012347/123456789012350/image.png"}]}
         assert post("track-messages", [newer]) == (200, "1")
         assert post("track-messages", [newer, older]) == (200, "1")
         assert post("track-messages", [newer, older]) == (200, "0")
@@ -52,7 +72,7 @@ def test_embedded_tracker_archives_post_and_reply_via_loopback(tmp_path, monkeyp
         assert post("track-messages", [{**newer, "channel": PARENT}])[0] == 400
 
     async def exercise():
-        started = await tracker_server.call_tool("start_history_tracking", {"group_id": THREAD})
+        started = await tracker_server.call_tool("start_history_tracking", {"group_id": THREAD, "manual": True})
         try:
             settings = started.structured_content
             assert settings["status"] == "waiting_for_client"
@@ -73,8 +93,15 @@ def test_embedded_tracker_archives_post_and_reply_via_loopback(tmp_path, monkeyp
             assert messages[0]["attachments"][0]["name"] == "image.png"
         finally:
             await tracker_server.call_tool("stop_history_tracking", {})
+        export = await tracker_server.call_tool("download_attachment", {
+            "source_id": "discord-desktop", "group_id": THREAD, "msg_id": THREAD,
+            "attachment_id": messages[0]["attachments"][0]["attachment_id"],
+        })
+        assert export.structured_content["status"] == "saved"
 
     asyncio.run(exercise())
+    assert downloads == ["https://cdn.discordapp.com/attachments/123456789012347/123456789012350/image.png"]
+    assert (tmp_path / "exports" / "image.png").read_bytes() == payload
     with closing(sqlite3.connect(tmp_path / "reader.sqlite")) as db:
         assert db.execute("SELECT COUNT(*) FROM reader_messages").fetchone()[0] == 2
 
@@ -85,3 +112,19 @@ def test_enable_console_preserves_discord_settings(tmp_path):
     assert enable_desktop_console(tmp_path)
     assert json.loads(path.read_text(encoding="utf-8")) == {"other": "设置", DEVTOOLS_SETTING: True}
     assert not enable_desktop_console(tmp_path)
+
+
+def test_attachment_download_discards_mismatched_bytes(tmp_path, monkeypatch):
+    provider = DiscordDesktopAttachmentProvider({}, tmp_path)
+    response = BytesIO(b"short")
+    response.status = 200
+    response.headers = {}
+    monkeypatch.setattr("discord_desktop_reader.tracker_downloads.build_opener",
+                        lambda *_: SimpleNamespace(open=lambda *_args, **_kwargs: response))
+    reference = {"id": "42", "name": "test.png", "size": 10,
+                 "url": "https://cdn.discordapp.com/attachments/10/42/test.png"}
+
+    with pytest.raises(AttachmentUnavailable, match="未传输完整"):
+        download_attachment(provider, reference, 100, "Fixture")
+
+    assert not any(file.is_file() for file in tmp_path.rglob("*"))

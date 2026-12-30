@@ -40,6 +40,7 @@
 	
 	let hasJustStarted = false;
 	let isSending = false;
+	let startRetry = 0;
 	
 	const onError = function(e) {
 		console.log(e);
@@ -65,14 +66,14 @@
 		
 		isSending = false;
 		
-		if (SETTINGS.autoscroll) {
+		if (/*[AUTOSCROLL]*/ || SETTINGS.autoscroll) {
 			let action = null;
 			
 			if (!hasMoreBefore) {
 				console.debug("[DHT] Reached first message.");
-				action = SETTINGS.afterFirstMsg;
+				action = /*[AUTOSCROLL]*/ ? CONSTANTS.AUTOSCROLL_ACTION_PAUSE : SETTINGS.afterFirstMsg;
 			}
-			if (isNoAction(action) && !anyNewMessages) {
+			if (isNoAction(action) && !anyNewMessages && !/*[THROUGH_KNOWN]*/) {
 				console.debug("[DHT] No new messages.");
 				action = SETTINGS.afterSavedMsg;
 			}
@@ -93,6 +94,8 @@
 		if (!STATE.isTracking() || delayedStopRequests > 0) {
 			return;
 		}
+
+		window.clearInterval(startRetry);
 		
 		if (isSending) {
 			window.clearTimeout(waitUntilSendingFinishedTimer);
@@ -137,11 +140,20 @@
 			hasJustStarted = true;
 			
 			if (!starter()) {
-				stopTrackingDelayed(() => alert("Cannot see any messages."));
-				hasJustStarted = false;
+				let attempts = 40;
+				startRetry = window.setInterval(() => {
+					if (starter() || --attempts === 0 || !hasJustStarted) {
+						window.clearInterval(startRetry);
+						if (hasJustStarted && attempts === 0) {
+							GUI.setStatus("No Messages");
+							STATE.setIsTracking(false);
+						}
+					}
+				}, 250);
 			}
 		}
 		else {
+			window.clearInterval(startRetry);
 			isSending = false;
 			GUI.deleteTrackingStyles();
 			DISCORD.stopLoadingOlderMessages();

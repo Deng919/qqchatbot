@@ -262,14 +262,24 @@ def create_server(settings: dict) -> MCPServer:
         return await to_thread.run_sync(update)
 
     @server.tool(annotations=LOCAL_WRITE, structured_output=True)
-    async def start_history_tracking(group_id: Identifier | None = None, enable_console: bool = False) -> dict[str, Any]:
-        """启动本机接收器并复制脚本。在 Discord App 打开目标帖子后运行脚本，追踪会自动开始。"""
+    async def start_history_tracking(group_id: Identifier | None = None, enable_console: bool = False,
+                                     guild_id: Identifier | None = None, restart_discord: bool = False,
+                                     through_known: bool = False, manual: bool = False,
+                                     download_attachments: bool = True) -> dict[str, Any]:
+        """指定帖子 ID 时自动在 Discord App 打开并追踪。restart_discord 允许重启当前客户端。"""
         def start():
             nonlocal tracker
             with tracker_lock:
-                if tracker is not None:
+                if tracker is not None and tracker.running:
                     raise ValueError("已有追踪会话。请先停止它，再选择另一个帖子。")
-                session = DesktopTracker(settings, group_id)
+                if group_id and not (manual or enable_console):
+                    from .native_tracking import NativeTracking
+                    session = NativeTracking(settings, group_id, guild_id, restart_discord=restart_discord,
+                                             through_known=through_known, download_attachments=download_attachments)
+                    session.start()
+                    tracker = session
+                    return session.status()
+                session = DesktopTracker(settings, group_id, download_attachments=download_attachments)
                 try:
                     restart = enable_console and enable_desktop_console(session.source.desktop_path)
                     session.start()

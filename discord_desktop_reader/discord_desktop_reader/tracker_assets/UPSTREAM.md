@@ -2,4 +2,4 @@
 
 These renderer resources come from [Discord History Tracker v47.5](https://github.com/chylex/Discord-History-Tracker/tree/4eb7112942312b59a245675052566c2eac084a79/app/Resources/Tracker). The MIT license is included in `LICENSE.md`. The Webpack helper retains its original BetterDiscord notices and its Apache license is included in `LICENSE.BetterDiscord.md`.
 
-The reader bundles these resources with a per-session loopback address and key. The bootstrap limits activation to Discord origins and starts tracking when the script is run. Its controls pause within the current conversation and keep the original message-loading and scroll behavior. The Python receiver writes directly to the reader archive.
+The reader bundles these resources with a per-session loopback address and key. It limits activation to Discord origins, can pin the requested channel ID, and starts tracking when the bundle runs. It waits for the first message page and ignores repeat observations before deciding whether to scroll. The Python receiver writes directly to the reader archive.
