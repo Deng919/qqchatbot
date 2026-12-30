@@ -90,7 +90,7 @@ class MessageStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.connection = sqlite3.connect(self.path, timeout=20)
+        self.connection = sqlite3.connect(self.path.resolve().as_uri() + "?mode=rwc", uri=True, timeout=20)
         self.connection.row_factory = sqlite3.Row
         self.connection.executescript(SCHEMA)
         self.connection.commit()

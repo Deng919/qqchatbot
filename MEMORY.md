@@ -1,6 +1,6 @@
 # QQ Digest 项目记忆
 
-更新于 2026-12-29。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。本轮将 Discord 读取改为本地 Desktop 缓存适配器，按 discrawl wiretap 思路支持论坛帖子、回复、附件引用和增量同步。
+更新于 2026-12-30。先读[工作约定](AGENTS.md)和[当前架构](docs/current-state.md)，用户入口见[首页](README.md)与[文档索引](docs/README.md)。独立 Discord 归档支持 Desktop 缓存增量同步，并可导入 DHT 逐帖补录的历史。
 
 ## 产品决定
 
@@ -71,6 +71,12 @@
 - 独立读取器使用 `run --once` 作为 Windows 计划任务入口。按当前用户交互式登录运行，登录时触发，每 5 分钟增量同步一次，任务自身禁止重入。每轮结果写到数据库旁的 `collection-status.json`。已在 Windows 上验证定时触发、成功退出、SQLite 入库及本地附件复制。
 - 同步保留 SQLite 中已写入的正文、回复和频道资料。配置 `attachment_cache_dir` 后，同步从 Chromium 缓存复制可匹配的完整附件，MCP 优先读取归档副本。源内容在首次捕获前已从本地缓存消失时，无法恢复。
 - `python -m pytest -q` 在独立项目目录下通过 6 项测试。留存测试模拟论坛帖、回复和带签名的块缓存附件，移除上游缓存后再用 MCP 读取上下文和下载归档文件。
+
+## 2026-12-30 DHT 逐帖历史补录
+
+- 独立读取器可通过 `dht_database` 只读导入 Discord History Tracker v47.5 的 schema 11 数据库，接入 `sync`、`run --once` 和 MCP `update_messages`。DHT 负责当前帖子的翻页，归档复用原有频道、发送者和消息模型。以 Discord 消息 ID 去重，允许在缓存同步游标前补入历史。
+- 下载入 DHT 数据库或独立附件库的完整附件可以保存到同一个本地附件归档。现有定时任务读取同一 `reader.json`，运行结果中以 `input=dht` 表示 DHT 导入。逐帖追踪由 DHT 侧启动。
+- `python -m pytest -q` 在独立项目目录下通过 7 项测试。新增测试覆盖只读补入更早的论坛帖、重复同步、限定范围、附件晚于消息保存及源记录删除后通过 MCP 读取。另用官方空库的隔离副本写入合成记录，验证了 v47.5 实际 schema 的定时入口可以导入正文、回复和附件。
 
 ## 先前文档校准的验证记录
 

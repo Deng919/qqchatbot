@@ -32,7 +32,8 @@ def make_service(settings: dict, *, writable: bool = True) -> ReaderService:
         parse_block_cache=bool(item.get("parse_block_cache", True)),
     ))
     store = MessageStore(settings["store_path"]) if writable and settings.get("store_path") else None
-    return ReaderService([source], store)
+    dht_database = settings.get("dht_database")
+    return ReaderService([source], store, dht_database=Path(dht_database) if dht_database else None)
 
 
 @contextmanager

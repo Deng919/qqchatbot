@@ -1,5 +1,6 @@
 {
   "store_path": "D:/Data/DiscordDesktopReader/reader.sqlite",
+  "dht_database": "",
   "sources": [
     {
       "kind": "discord",

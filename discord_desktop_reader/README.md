@@ -24,6 +24,12 @@ discord-desktop-reader --config reader.json run --interval 30
 
 在 Windows 任务计划程序中，可以设置为当前用户登录时启动，并每 5 分钟用 `pythonw.exe -m discord_desktop_reader.cli --config <绝对配置路径> run --once` 执行一次。工作目录设为独立项目目录，任务运行时跳过重复启动。每轮结果写入数据库旁的 `collection-status.json`。
 
+## 用 DHT 补录历史
+
+将 `dht_database` 设为已有 [Discord History Tracker](https://dht.chylex.com/) `.dht` 数据库的绝对路径。目前支持 DHT v47.5 使用的 schema 11。打开要补录的论坛帖子后，在 DHT 追踪脚本中点 `Start Tracking`。DHT 默认向上翻页，遇到已保存的消息时暂停。论坛帖子按需要逐个打开。
+
+定时归档、CLI `sync` 和 MCP `update_messages` 会只读导入 DHT 已保存的消息。两个来源用同一频道 ID 和消息 ID 去重，DHT 可补入早于桌面缓存游标的历史。DHT 已下载且大小与附件原件匹配的文件会复制到 `attachment_cache_dir`，支持 `.dht` 内存储和配套的 `.dht_downloads` 文件。每轮结果在 `collection-status.json` 的 `input` 为 `dht` 的条目中查看。
+
 ## 数据范围
 
 读取器只能归档已经落盘到 Discord Desktop 缓存的内容。客户端进程内存中尚未写入缓存的消息，需要等 Discord 生成缓存文件后才能被下一轮扫描发现。
@@ -40,4 +46,4 @@ discord-desktop-reader --config reader.json run --interval 30
 codex mcp add discord-desktop-reader -- python -m discord_desktop_reader.mcp --config (Resolve-Path reader.json)
 ```
 
-MCP 提供群列表、来源健康、消息搜索、分享搜索、消息上下文、增量更新和附件保存。附件保存只复制 Discord Desktop 已经缓存到本机的原件。
+MCP 提供群列表、来源健康、消息搜索、分享搜索、消息上下文、增量更新和附件保存。附件可以来自 Discord Desktop 本地缓存或 DHT 已下载的本地副本。
