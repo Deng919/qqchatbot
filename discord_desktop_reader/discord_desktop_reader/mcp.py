@@ -158,12 +158,17 @@ def _save_attachment(settings, source, ref):
     target_dir = Path(settings.get("download_dir") or Path.home() / "Downloads" / "DiscordDesktopReader")
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / _safe_name(ref.get("name") or cached.name)
+    variant = "original"
+    copy = source.attachments.archived_copy(ref)
+    if copy is not None and cached == copy.resolve():
+        variant = "usable_copy"
+        target = target.with_name(f"{target.stem} - 副本{cached.suffix}")
     for index in range(1000):
         candidate = target if index == 0 else target.with_name(f"{target.stem} ({index}){target.suffix}")
         if not candidate.exists():
             shutil.copyfile(cached, candidate)
             return {"status": "saved", "path": str(candidate), "name": candidate.name,
-                    "size_bytes": candidate.stat().st_size}
+                    "size_bytes": candidate.stat().st_size, "variant": variant}
     return {"status": "unavailable", "message": "下载目录中同名文件过多"}
 
 

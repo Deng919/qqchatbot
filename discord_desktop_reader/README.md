@@ -36,7 +36,9 @@ discord-desktop-reader --config reader.json track --group-id <帖子ID> --restar
 
 尚未归档的帖子需要额外传入 `--guild-id <服务器ID>`。也可调用 MCP 的 `start_history_tracking`，传入对应的 `group_id`、`guild_id`、`restart_discord` 和 `through_known`。默认到达帖首或读到一页已归档的消息时结束。启用 `through_known` 后会穿过已有历史，直到帖首或达到单轮 10 分钟时限。本轮状态和新增条数可用 `history_tracking_status` 查看，可用 `stop_history_tracking` 提前结束。CLI 可用 `Ctrl+C` 停止。
 
-追踪保存正文、回复关系、发送者和附件引用。配置 `attachment_cache_dir` 后，追踪默认从 Discord CDN 在后台下载附件，验证文件大小，再写入与缓存归档共用的附件目录。临时文件下载完整后才会发布，保存在本地的原件之后可以从 MCP 导出。状态包含待下载、已保存和失败数量。可用 CLI 的 `--no-download-attachments` 或 MCP 的 `download_attachments=false` 跳过主动下载。定时缓存归档仍会复制本机缓存中匹配到的附件。
+追踪保存正文、回复关系、发送者和附件引用。配置 `attachment_cache_dir` 后，追踪默认在翻页时从 Discord CDN 下载附件，尽量在链接有效时留存。字节数匹配的文件按原件归档。尺寸或编码不同而仍能完整解码的 PNG、WebP、JPEG 和 GIF 保存为可用副本。定时扫描和按需导出也会检查桌面缓存中同一附件的可用图片。CLI 的 `--no-download-attachments` 和 MCP 的 `download_attachments=false` 可以跳过追踪时的主动下载。
+
+追踪状态包含待下载、已保存、可用副本和失败数量。MCP 导出优先使用已归档的原件。导出的图片副本使用实际格式的扩展名，文件名带「副本」，结果包含 `variant=usable_copy`。下载不完整或无法解码的响应会跳过。
 
 需要在已打开的客户端中手动启动时，使用 `track --manual` 或 MCP 的 `manual=true`，再在目标帖子的控制台运行已复制的模块。
 

@@ -108,6 +108,7 @@ class DesktopTracker:
         self.inserted = 0
         self.attachments_pending = 0
         self.attachments_saved = 0
+        self.attachment_copies_saved = 0
         self.attachments_failed = 0
         self._lock = threading.Lock()
         self._attachment_requests: set[tuple[str, str]] = set()
@@ -155,7 +156,7 @@ class DesktopTracker:
                     "group_name": self.channel.name if self.channel else "", "batches": self.batches,
                     "received": self.received, "inserted": self.inserted,
                     "attachments_pending": self.attachments_pending, "attachments_saved": self.attachments_saved,
-                    "attachments_failed": self.attachments_failed}
+                    "attachment_copies_saved": self.attachment_copies_saved, "attachments_failed": self.attachments_failed}
 
     def accept(self, endpoint: str, data, user_agent: str = "") -> str:
         with self._lock:
@@ -189,14 +190,15 @@ class DesktopTracker:
             return "1" if inserted else "0"
 
     def _download(self, reference: dict, user_agent: str) -> None:
-        saved = failed = False
+        saved, failed = None, False
         try:
             saved = download_attachment(self.source.attachments, reference, self.source.source.max_file_bytes, user_agent)
         except (AttachmentUnavailable, HTTPException, OSError, ValueError):
-            failed = True
+            failed = self.source.attachments.archived_copy(reference) is None
         finally:
             with self._lock:
-                self.attachments_saved += saved
+                self.attachments_saved += saved is not None
+                self.attachment_copies_saved += saved == "usable_copy"
                 self.attachments_failed += failed
                 self.attachments_pending -= 1
 

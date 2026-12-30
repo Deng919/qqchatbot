@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
+from PIL import Image
 
 from discord_desktop_reader.attachments import AttachmentUnavailable
 from discord_desktop_reader.discord_desktop import DiscordDesktopAttachmentProvider
@@ -98,6 +99,7 @@ def test_embedded_tracker_archives_post_and_reply_via_loopback(tmp_path, monkeyp
             "attachment_id": messages[0]["attachments"][0]["attachment_id"],
         })
         assert export.structured_content["status"] == "saved"
+        assert export.structured_content["variant"] == "original"
 
     asyncio.run(exercise())
     assert downloads == ["https://cdn.discordapp.com/attachments/123456789012347/123456789012350/image.png"]
@@ -128,3 +130,31 @@ def test_attachment_download_discards_mismatched_bytes(tmp_path, monkeypatch):
         download_attachment(provider, reference, 100, "Fixture")
 
     assert not any(file.is_file() for file in tmp_path.rglob("*"))
+
+
+def test_complete_different_image_is_exported_as_a_copy(tmp_path, monkeypatch):
+    from discord_desktop_reader.cli import make_service
+    from discord_desktop_reader.mcp import _save_attachment
+
+    settings = {"download_dir": str(tmp_path / "downloads"),
+                "sources": [{"kind": "discord", "attachment_cache_dir": str(tmp_path / "attachments")}]}
+    source = next(iter(make_service(settings, writable=False).sources.values()))
+    body = BytesIO()
+    Image.new("RGB", (20, 30), "blue").save(body, "WEBP")
+    payload = body.getvalue()
+    body.seek(0)
+    body.status = 200
+    body.headers = {"Content-Length": str(len(payload))}
+    monkeypatch.setattr("discord_desktop_reader.tracker_downloads.build_opener",
+                        lambda *_: SimpleNamespace(open=lambda *_args, **_kwargs: body))
+    reference = {"id": "42", "kind": "image", "name": "test.png", "size": len(payload) + 100,
+                 "url": "https://cdn.discordapp.com/attachments/10/42/test.png"}
+
+    assert download_attachment(source.attachments, reference, 1000, "Fixture") == "usable_copy"
+    assert source.attachments.archived_path(reference) is None
+    export = _save_attachment(settings, source, reference)
+    assert export["variant"] == "usable_copy"
+    assert (tmp_path / "downloads" / "test - 副本.webp").read_bytes() == payload
+
+    source.attachments.materialize(reference, body=b"x" * reference["size"])
+    assert _save_attachment(settings, source, reference)["variant"] == "original"

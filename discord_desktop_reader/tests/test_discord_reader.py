@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
+from io import BytesIO
 import gzip
 import json
 
@@ -98,6 +99,26 @@ def test_local_reader_preserves_attachment_metadata_and_cached_file(tmp_path):
                                      datetime(2027, 1, 1, tzinfo=timezone.utc)))
     assert rows[0].attachments[0]["key"] == "discord:456"
     assert reader.load_attachment(rows[0]).read_bytes() == file_bytes
+
+
+def test_cached_preview_is_kept_when_the_original_url_is_unavailable(tmp_path):
+    from PIL import Image
+
+    root = tmp_path / "discord"
+    root.mkdir()
+    reader = source(root, tmp_path)
+    body = BytesIO()
+    Image.new("RGB", (20, 30), "red").save(body, "WEBP")
+    payload = body.getvalue()
+    preview = tmp_path / "cached-preview"
+    preview.write_bytes(payload)
+    reader._attachment_files["https://media.discordapp.net/attachments/123/456/note.png?format=webp"] = (preview, 0)
+    ref = {"id": "456", "kind": "image", "name": "note.png", "size": len(payload) + 10,
+           "url": "https://cdn.discordapp.com/attachments/123/456/note.png"}
+    saved = reader.materialize_attachment(ref)
+    assert saved.suffix == ".webp"
+    assert saved.read_bytes() == payload
+    assert reader.attachments.inspect(ref).status == "usable_copy"
 
 
 def test_local_reader_sync_is_idempotent_and_uses_existing_cursor(tmp_path):
