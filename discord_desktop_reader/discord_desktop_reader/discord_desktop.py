@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import gzip
 import hashlib
+from io import BytesIO
 import json
 import mimetypes
 import os
@@ -13,7 +15,9 @@ from pathlib import Path
 import re
 import shutil
 import ctypes
+from tempfile import NamedTemporaryFile
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit
 import zlib
 
 try:
@@ -61,11 +65,14 @@ class DiscordDesktopAttachmentProvider:
 
     def inspect(self, reference: dict[str, Any]) -> AttachmentResolution:
         url = str(reference.get("url") or "")
-        entry = self.cache_files.get(url)
+        archived = self.archived_path(reference)
+        entry = (archived, 0) if archived else self.cache_files.get(_attachment_url_key(url))
         if entry and entry[0].is_file():
             path, offset = entry
-            return AttachmentResolution(status="available", path=str(path), size=path.stat().st_size - offset,
-                                        mime_type=str(reference.get("content_type") or ""))
+            size = path.stat().st_size - offset
+            if size >= 0 and reference.get("size") in (None, size):
+                return AttachmentResolution(status="available", path=str(path), size=size,
+                                            mime_type=str(reference.get("content_type") or ""))
         if url:
             return AttachmentResolution(status="remote_only", reason="Discord Desktop 缓存中没有附件原件")
         return AttachmentResolution(status="missing", reason="附件没有本地缓存 URL")
@@ -73,28 +80,50 @@ class DiscordDesktopAttachmentProvider:
     def resolve_message(self, message) -> list[dict[str, Any]]:
         return [{**ref, "resolution": self.inspect(ref).to_dict()} for ref in message.attachments]
 
-    def materialize(self, reference: dict[str, Any], *, name: str | None = None) -> Path:
+    def _archive_target(self, reference: dict[str, Any], name: str | None = None) -> Path:
         if self.cache_dir is None:
-            raise AttachmentUnavailable("Discord 本地附件缓存目录未配置")
-        resolution = self.inspect(reference)
-        if resolution.status != "available":
-            raise AttachmentUnavailable(resolution.reason or resolution.status)
-        entry = self.cache_files.get(str(reference.get("url") or ""))
-        if not entry:
-            raise AttachmentUnavailable("附件缓存记录已失效")
-        source, offset = entry
-        filename = _safe_filename(name or reference.get("name") or source.name or "attachment")
-        key = str(reference.get("id") or hashlib.sha256(str(reference.get("url")).encode()).hexdigest())
-        target_dir = self.cache_dir / "discord" / key
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target = target_dir / filename
-        if target.exists() and target.stat().st_size == source.stat().st_size:
-            return target
-        temporary = target.with_name(target.name + ".part")
-        with source.open("rb") as input_file, temporary.open("wb") as output_file:
-            input_file.seek(offset)
-            shutil.copyfileobj(input_file, output_file)
-        temporary.replace(target)
+            raise AttachmentUnavailable("Discord 本地附件归档目录未配置")
+        key = str(reference.get("id") or "")
+        if not re.fullmatch(r"[0-9]{1,24}", key):
+            key = hashlib.sha256(str(reference.get("url") or reference.get("key") or key).encode()).hexdigest()
+        return self.cache_dir / "discord" / key / _safe_filename(name or reference.get("name") or "attachment")
+
+    def archived_path(self, reference: dict[str, Any], name: str | None = None) -> Path | None:
+        if self.cache_dir is not None:
+            target = self._archive_target(reference, name)
+            try:
+                if target.is_file() and reference.get("size") in (None, target.stat().st_size):
+                    return target
+            except OSError:
+                return None
+        return None
+
+    def materialize(self, reference: dict[str, Any], *, name: str | None = None,
+                    body: bytes | None = None) -> Path:
+        if archived := self.archived_path(reference, name):
+            return archived
+        target = self._archive_target(reference, name)
+        entry = self.cache_files.get(_attachment_url_key(str(reference.get("url") or "")))
+        if body is None and (not entry or not entry[0].is_file()):
+            raise AttachmentUnavailable("Discord Desktop 缓存中没有附件原件")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with NamedTemporaryFile(dir=target.parent, prefix="attachment-", suffix=".part", delete=False) as output_file:
+                temporary = Path(output_file.name)
+                if body is None:
+                    source, offset = entry
+                    with source.open("rb") as input_file:
+                        input_file.seek(offset)
+                        shutil.copyfileobj(input_file, output_file)
+                else:
+                    output_file.write(body)
+            if reference.get("size") not in (None, temporary.stat().st_size):
+                raise AttachmentUnavailable("本地缓存附件大小与原件不符")
+            temporary.replace(target)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
         return target
 
 
@@ -114,6 +143,7 @@ class DiscordDesktopReader(MessageSource):
         self._raw_messages: dict[str, dict[str, Any]] = {}
         self._messages: dict[str, MessageRecord] = {}
         self._attachment_files: dict[str, tuple[Path, int]] = {}
+        self._block_attachment_keys: dict[str, str] = {}
         self._selected_guild_id = ""
         self._channel_history: list[str] = []
         self._scanned = False
@@ -177,6 +207,7 @@ class DiscordDesktopReader(MessageSource):
                 self._routes[channel_id] = self._selected_guild_id
 
     def _scan_block_cache(self) -> None:
+        self._block_attachment_keys.clear()
         if ChromiumBlockFileCache is None:
             return
         cache_root = self.desktop_path / "Cache" / "Cache_Data"
@@ -189,11 +220,15 @@ class DiscordDesktopReader(MessageSource):
                 continue
             target = staging / path.name
             try:
+                if target.is_file():
+                    original, snapshot = path.stat(), target.stat()
+                    if (original.st_size, original.st_mtime_ns) == (snapshot.st_size, snapshot.st_mtime_ns):
+                        continue
                 if os.name == "nt":
                     if not ctypes.windll.kernel32.CopyFileW(str(path), str(target), False):
                         continue
                 else:
-                    shutil.copyfile(path, target)
+                    shutil.copy2(path, target)
             except OSError:
                 continue
         try:
@@ -202,10 +237,14 @@ class DiscordDesktopReader(MessageSource):
             return
         try:
             for key in cache.keys():
-                if not _is_discord_payload_key(str(key)):
+                route = str(key)
+                if _is_discord_attachment_key(route):
+                    for url in _cdn_urls_from_route(route):
+                        self._block_attachment_keys[_attachment_url_key(url)] = route
+                    continue
+                if not _is_discord_payload_key(route):
                     continue
                 try:
-                    route = str(key).removeprefix("1/0/")
                     search_guild = _search_guild_from_route(route)
                     streams = cache.get_cachefile(key)
                     for stream in streams:
@@ -220,7 +259,6 @@ class DiscordDesktopReader(MessageSource):
                                 if search_guild:
                                     self._collect_search_routes(value, search_guild)
                                 self._collect_value(value)
-                    self._collect_block_attachment(route, streams)
                 except Exception:
                     continue
         except Exception:
@@ -240,22 +278,6 @@ class DiscordDesktopReader(MessageSource):
         elif isinstance(value, list):
             for child in value:
                 self._collect_search_routes(child, guild_id)
-
-    def _collect_block_attachment(self, route: str, streams: list[bytes]) -> None:
-        if not _is_discord_attachment_key(route):
-            return
-        body = next((stream for stream in streams if stream), None)
-        if body is None:
-            return
-        decoded = _decode_cached_body(body)
-        target = self.snapshot_cache_dir / "media" / hashlib.sha256(route.encode()).hexdigest()
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(decoded)
-            for url in _cdn_urls_from_route(route):
-                self._attachment_files.setdefault(url, (target, 0))
-        except OSError:
-            return
 
     def _read_candidate(self, path: Path) -> tuple[bytes | None, Path]:
         try:
@@ -298,7 +320,7 @@ class DiscordDesktopReader(MessageSource):
             except UnicodeDecodeError:
                 continue
             offset = path.stat().st_size - len(body)
-            self._attachment_files.setdefault(url, (path, max(0, offset)))
+            self._attachment_files[_attachment_url_key(url)] = (path, max(0, offset))
 
     def _collect_value(self, value: Any) -> None:
         if isinstance(value, dict):
@@ -445,10 +467,68 @@ class DiscordDesktopReader(MessageSource):
     def load_attachment(self, message, index=0):
         if index < 0 or index >= len(message.attachments):
             raise AttachmentUnavailable("attachment index is out of range")
-        return self.attachments.materialize(message.attachments[index])
+        return self.materialize_attachment(message.attachments[index])
 
     def materialize_attachment(self, reference: dict[str, Any]) -> Path:
-        return self.attachments.materialize(reference)
+        if archived := self.attachments.archived_path(reference):
+            return archived
+        self._scan()
+        with self._open_block_attachments([reference]) as cache:
+            return self._materialize_cached(reference, cache)
+
+    def archive_cached_attachments(self, group_id: str | None = None) -> None:
+        if self.attachments.cache_dir is None:
+            return
+        self._scan()
+        pending = [reference for message in self._messages.values()
+                   if group_id is None or message.group_id == group_id
+                   for reference in message.attachments if not self.attachments.archived_path(reference)]
+        with self._open_block_attachments(pending) as cache:
+            for reference in pending:
+                try:
+                    self._materialize_cached(reference, cache)
+                except (AttachmentUnavailable, OSError):
+                    continue
+
+    @contextmanager
+    def _open_block_attachments(self, references):
+        cache = None
+        if self.attachments.cache_dir and any(
+            _attachment_url_key(str(ref.get("url") or "")) in self._block_attachment_keys
+            for ref in references
+        ):
+            try:
+                cache = ChromiumBlockFileCache(self.snapshot_cache_dir / "block-cache")
+            except Exception:
+                pass
+        try:
+            yield cache
+        finally:
+            if cache is not None:
+                cache.close()
+
+    def _materialize_cached(self, reference: dict[str, Any], cache) -> Path:
+        try:
+            return self.attachments.materialize(reference)
+        except AttachmentUnavailable:
+            key = self._block_attachment_keys.get(_attachment_url_key(str(reference.get("url") or "")))
+            if cache is None or key is None:
+                raise
+        try:
+            body, = cache.get_cachefile(key)
+        except Exception as exc:
+            raise AttachmentUnavailable("无法读取本地附件缓存") from exc
+        if body is None or len(body) > self.source.max_file_bytes:
+            raise AttachmentUnavailable("本地附件缓存不可用或超过扫描大小限制")
+        if body.startswith(b"\x1f\x8b") and reference.get("size") not in (None, len(body)):
+            try:
+                with gzip.GzipFile(fileobj=BytesIO(body)) as stream:
+                    body = stream.read(self.source.max_file_bytes + 1)
+            except (OSError, EOFError, zlib.error) as exc:
+                raise AttachmentUnavailable("本地压缩附件缓存不完整") from exc
+            if len(body) > self.source.max_file_bytes:
+                raise AttachmentUnavailable("本地附件超过扫描大小限制")
+        return self.attachments.materialize(reference, body=body)
 
 
 def default_desktop_path() -> Path:
@@ -486,7 +566,7 @@ def extract_gzip_payloads(data: bytes, max_bytes: int) -> list[bytes]:
     payloads = []
     for offset in (match.start() for match in re.finditer(b"\x1f\x8b", data)):
         try:
-            with gzip.GzipFile(fileobj=__import__("io").BytesIO(data[offset:])) as stream:
+            with gzip.GzipFile(fileobj=BytesIO(data[offset:])) as stream:
                 payload = stream.read(max_bytes + 1)
         except (OSError, EOFError, zlib.error):
             continue
@@ -617,10 +697,13 @@ def _cdn_urls_from_route(route: str) -> list[str]:
     return [match.group(0)] if match else []
 
 
-def _decode_cached_body(data: bytes) -> bytes:
-    if data.startswith(b"\x1f\x8b"):
-        try:
-            return gzip.decompress(data)
-        except (OSError, EOFError, zlib.error):
-            return data
-    return data
+def _attachment_url_key(url: str) -> str:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    if parts.netloc not in {"cdn.discordapp.com", "media.discordapp.net"}:
+        return url
+    params = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+              if key not in {"ex", "is", "hm"}]
+    return parts._replace(query=urlencode(params)).geturl()

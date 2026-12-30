@@ -66,6 +66,12 @@
 - 2026-12-29 接入 Chromium Block Cache 后，用当前 Windows Discord Desktop 目录只读验证到 2486 条消息、154 个以上可读群条目，最新消息时间到 2026-12-29 07:17 UTC。通过独立归档入口同步验证写入 2486 条消息，161 个群同步结果全部成功。测试和验证均未使用 Bot Token 或 Discord API。
 - 2026-12-29 新增独立项目 `discord_desktop_reader/`。它复制 Discord Desktop 适配器、模型、SQLite Store、CLI 和轮询工作器，不依赖 QQ/微信读取器。独立项目专项测试 4 项通过，`health` 和 `sync --days 3650` 已用当前 Windows Discord Desktop 目录验证，归档写入 2486 条消息。
 
+## 2026-12-30 Discord 自动归档与留存
+
+- 独立读取器使用 `run --once` 作为 Windows 计划任务入口。按当前用户交互式登录运行，登录时触发，每 5 分钟增量同步一次，任务自身禁止重入。每轮结果写到数据库旁的 `collection-status.json`。已在 Windows 上验证定时触发、成功退出、SQLite 入库及本地附件复制。
+- 同步保留 SQLite 中已写入的正文、回复和频道资料。配置 `attachment_cache_dir` 后，同步从 Chromium 缓存复制可匹配的完整附件，MCP 优先读取归档副本。源内容在首次捕获前已从本地缓存消失时，无法恢复。
+- `python -m pytest -q` 在独立项目目录下通过 6 项测试。留存测试模拟论坛帖、回复和带签名的块缓存附件，移除上游缓存后再用 MCP 读取上下文和下载归档文件。
+
 ## 先前文档校准的验证记录
 
 以下为本轮针对源码的检查，不涉及真实账号、Windows 登录自启或重新发布安装包。

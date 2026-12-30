@@ -1,9 +1,12 @@
+import asyncio
 from datetime import datetime, timezone
 import gzip
 import json
 
 from discord_desktop_reader import MessageStore, ReaderService
 from discord_desktop_reader import DiscordDesktopReader, DiscordDesktopSourceConfig
+from discord_desktop_reader import discord_desktop
+from discord_desktop_reader.mcp import create_server
 
 
 GUILD = "123456789012345"
@@ -116,3 +119,72 @@ def test_local_reader_sync_is_idempotent_and_uses_existing_cursor(tmp_path):
         assert store.cursor("discord-desktop", CHANNEL)[1] == STARTER
     finally:
         store.close()
+
+
+def test_automatic_sync_keeps_deleted_post_replies_and_attachment(tmp_path, monkeypatch):
+    root = tmp_path / "discord"
+    content = b"complete original file"
+    stale_url = "https://cdn.discordapp.com/attachments/123/456/note.txt?hm=old"
+    refreshed_url = stale_url.replace("hm=old", "hm=new")
+    entries = {
+        f"1/0/https://discord.com/api/v9/channels/{THREAD}/messages": json.dumps([
+            {"id": STARTER, "channel_id": THREAD, "guild_id": GUILD,
+             "timestamp": "2026-12-01T10:00:00Z", "content": "帖子正文",
+             "attachments": [{"id": "456", "filename": "note.txt", "size": len(content), "url": stale_url}]},
+            {"id": REPLY, "channel_id": THREAD, "guild_id": GUILD,
+             "timestamp": "2026-12-01T10:05:00Z", "content": "回复内容",
+             "message_reference": {"channel_id": THREAD, "message_id": STARTER}},
+        ]).encode(),
+        f"1/0/{refreshed_url}": content,
+    }
+
+    class BlockCache:
+        def __init__(self, _path):
+            pass
+
+        def keys(self):
+            return entries.keys()
+
+        def get_cachefile(self, key):
+            return [entries[key]]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(discord_desktop, "ChromiumBlockFileCache", BlockCache)
+    cache = root / "Cache" / "Cache_Data"
+    cache.mkdir(parents=True)
+    (cache / "index").touch()
+    (cache / "data_0").touch()
+    attachment_dir = tmp_path / "attachments"
+    snapshots = tmp_path / "snapshots"
+    reader = source(root, tmp_path, snapshot_cache_dir=snapshots)
+    store = MessageStore(tmp_path / "reader.sqlite")
+    now = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    try:
+        assert ReaderService([reader], store).sync_all(now=now)[0]["inserted"] == 2
+        entries.clear()
+        (cache / "index").unlink()
+        (cache / "data_0").unlink()
+        fresh_reader = source(root, tmp_path, snapshot_cache_dir=snapshots)
+        assert ReaderService([fresh_reader], store).sync_all(now=now) == []
+    finally:
+        store.close()
+
+    server = create_server({"store_path": str(tmp_path / "reader.sqlite"),
+                            "download_dir": str(tmp_path / "downloads"),
+                            "sources": [{"kind": "discord", "desktop_path": str(root),
+                                         "attachment_cache_dir": str(attachment_dir)}]})
+
+    async def read_deleted_post():
+        location = {"source_id": "discord-desktop", "group_id": THREAD, "msg_id": STARTER}
+        context = await server.call_tool("get_message_context", location)
+        rows = context.structured_content["messages"]
+        assert [row["text"] for row in rows] == ["帖子正文", "回复内容"]
+        download = await server.call_tool("download_attachment", {
+            **location, "attachment_id": rows[0]["attachments"][0]["attachment_id"],
+        })
+        assert download.structured_content["status"] == "saved"
+
+    asyncio.run(read_deleted_post())
+    assert (tmp_path / "downloads" / "note.txt").read_bytes() == content

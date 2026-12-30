@@ -56,6 +56,7 @@ class ReaderService:
         try:
             inserted, skipped, latest = self.store.ingest(source.read_messages(group_id, start, current))
             self.store.set_cursor(source_id, group_id, latest)
+            source.archive_cached_attachments(group_id)
             self.store.finish_run(run_id, status="success", inserted=inserted, skipped=skipped, finished_at=current)
             return {"source_id": source_id, "group_id": group_id, "status": "success",
                     "inserted": inserted, "skipped": skipped,
@@ -85,6 +86,7 @@ class ReaderService:
                     results.append(self._sync_group(source, group, window_days, current))
                 except Exception:
                     results.append({"source_id": source.source_id, "group_id": group.group_id, "status": "failed"})
+            source.archive_cached_attachments()
         return results
 
     def _sync_group(self, source, group, window_days, now):

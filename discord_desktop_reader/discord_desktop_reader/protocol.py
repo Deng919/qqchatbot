@@ -27,3 +27,6 @@ class MessageSource(ABC):
     @abstractmethod
     def health(self) -> SourceHealth:
         raise NotImplementedError
+
+    def archive_cached_attachments(self, group_id: str | None = None) -> None:
+        """Keep attachment bytes when the source supports local attachment archives."""

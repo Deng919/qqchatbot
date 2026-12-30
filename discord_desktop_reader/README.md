@@ -20,11 +20,15 @@ discord-desktop-reader --config reader.json sync --days 3650
 discord-desktop-reader --config reader.json run --interval 30
 ```
 
-`run` 会定期扫描本地缓存，把新增帖子、回复和附件元数据写入独立 SQLite。附件原件只从本地缓存复制到 `attachment_cache_dir`。
+`run` 会定期扫描本地缓存，把新增帖子、回复和附件元数据写入独立 SQLite。设置 `attachment_cache_dir` 后，每轮同步也会把能匹配到的完整本地附件复制到该目录。MCP 下载附件时优先使用已归档的文件。
+
+在 Windows 任务计划程序中，可以设置为当前用户登录时启动，并每 5 分钟用 `pythonw.exe -m discord_desktop_reader.cli --config <绝对配置路径> run --once` 执行一次。工作目录设为独立项目目录，任务运行时跳过重复启动。每轮结果写入数据库旁的 `collection-status.json`。
 
 ## 数据范围
 
 读取器只能归档已经落盘到 Discord Desktop 缓存的内容。客户端进程内存中尚未写入缓存的消息，需要等 Discord 生成缓存文件后才能被下一轮扫描发现。
+
+源帖被删除或缓存被轮换后，SQLite 保留已经归档的正文和回复，附件目录保留已复制的文件。若源内容在首次同步前已从本地缓存消失，读取器无法恢复它。
 
 普通频道、公告频道、线程和论坛帖子会作为归档群。论坛帖子正文和回复共享同一个 `group_id`。查询和导出可以直接读取 `reader.sqlite`。
 
