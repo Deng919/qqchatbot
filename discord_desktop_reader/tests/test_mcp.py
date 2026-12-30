@@ -15,5 +15,8 @@ def test_standalone_mcp_exposes_archive_tools(tmp_path):
         "search_shares",
         "get_message_context",
         "update_messages",
+        "start_history_tracking",
+        "history_tracking_status",
+        "stop_history_tracking",
         "download_attachment",
     ]

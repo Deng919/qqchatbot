@@ -15,6 +15,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["discord_desktop_reader*"]
 
+[tool.setuptools.package-data]
+discord_desktop_reader = ["tracker_assets/*.js", "tracker_assets/*.css", "tracker_assets/*.md"]
+
 [project.scripts]
 discord-desktop-reader = "discord_desktop_reader.cli:main"
 discord-desktop-reader-mcp = "discord_desktop_reader.mcp:main"

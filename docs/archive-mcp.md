@@ -34,7 +34,7 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 
 补导日期含首尾，返回已写入和去重条数。QQ 来源是已可读取的本地数据，微信来源是既有上游归档，Discord 来源读取本机 Discord Desktop 缓存中的可分类消息。
 
-独立项目 [Discord Desktop Reader](../discord_desktop_reader/README.md) 也提供自己的 MCP 入口。它使用 `discord-desktop-reader-mcp --config reader.json`，包含群列表、健康状态、消息搜索、分享搜索、上下文、增量更新和附件保存。
+独立项目 [Discord Desktop Reader](../discord_desktop_reader/README.md) 也提供自己的 MCP 入口。它使用 `discord-desktop-reader-mcp --config reader.json`，包含群列表、健康状态、消息搜索、分享搜索、上下文、增量更新和附件保存。`start_history_tracking`、`history_tracking_status` 和 `stop_history_tracking` 管理 Discord App 内置历史追踪会话，归档结果可用原有消息工具查询。
 
 命令行 `qq-wechat-reader --config reader.json run` 和 Windows 的 `run_reader_archive_task.py` 都调用同一个归档工作器。工作器负责同步锁、周期、去重和 `collection-status.json`，因此不会再出现两个入口各自维护一套循环的问题。
 

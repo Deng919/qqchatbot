@@ -24,15 +24,19 @@ discord-desktop-reader --config reader.json run --interval 30
 
 在 Windows 任务计划程序中，可以设置为当前用户登录时启动，并每 5 分钟用 `pythonw.exe -m discord_desktop_reader.cli --config <绝对配置路径> run --once` 执行一次。工作目录设为独立项目目录，任务运行时跳过重复启动。每轮结果写入数据库旁的 `collection-status.json`。
 
-## 用 DHT 补录历史
+## 在 Discord App 自动向上补录
 
-将 `dht_database` 设为已有 [Discord History Tracker](https://dht.chylex.com/) `.dht` 数据库的绝对路径。目前支持 DHT v47.5 使用的 schema 11。打开要补录的论坛帖子后，在 DHT 追踪脚本中点 `Start Tracking`。DHT 默认向上翻页，遇到已保存的消息时暂停。论坛帖子按需要逐个打开。
+读取器内置 [Discord History Tracker 的开源追踪模块](https://github.com/chylex/Discord-History-Tracker/tree/v47.5/app/Resources/Tracker)。追踪在已打开的 Discord 桌面客户端中读取已加载的消息、滚动加载更早的消息，并通过本机回环连接直接写入现有 SQLite。
 
-定时归档、CLI `sync` 和 MCP `update_messages` 会只读导入 DHT 已保存的消息。两个来源用同一频道 ID 和消息 ID 去重，DHT 可补入早于桌面缓存游标的历史。DHT 已下载且大小与附件原件匹配的文件会复制到 `attachment_cache_dir`，支持 `.dht` 内存储和配套的 `.dht_downloads` 文件。每轮结果在 `collection-status.json` 的 `input` 为 `dht` 的条目中查看。
+1. 运行 `discord-desktop-reader --config reader.json track`，或调用 MCP 的 `start_history_tracking`。脚本会复制到剪贴板。可用 `--group-id` 或 MCP 的 `group_id` 锁定指定帖子。
+2. 在 Discord App 完整打开目标帖子，用 `Ctrl+Shift+I` 打开开发者工具，在 `Console` 粘贴脚本并按回车，追踪会立即开始。客户端关闭快捷键时，可在启动追踪时加入 `--enable-console` 或传入 `enable_console=true`，然后重启 Discord。
+3. 默认到达帖首或发现已归档的一页时暂停。需要穿过已有历史时，在面板的 `Settings` 中把遇到已归档消息的行为设为 `Continue Tracking`。
+
+追踪直接存下正文、回复关系、发送者和附件引用。能匹配的本地附件文件由现有缓存归档流程留存。切换帖子时关闭当前接收器并启动新会话。CLI 可以用 `Ctrl+C` 关闭接收器，MCP 可以调用 `history_tracking_status` 和 `stop_history_tracking`。
 
 ## 数据范围
 
-读取器只能归档已经落盘到 Discord Desktop 缓存的内容。客户端进程内存中尚未写入缓存的消息，需要等 Discord 生成缓存文件后才能被下一轮扫描发现。
+定时缓存扫描可归档已落盘的数据。启用客户端追踪后，也可直接归档目标帖子中由客户端加载的消息。
 
 源帖被删除或缓存被轮换后，SQLite 保留已经归档的正文和回复，附件目录保留已复制的文件。若源内容在首次同步前已从本地缓存消失，读取器无法恢复它。
 
@@ -46,4 +50,4 @@ discord-desktop-reader --config reader.json run --interval 30
 codex mcp add discord-desktop-reader -- python -m discord_desktop_reader.mcp --config (Resolve-Path reader.json)
 ```
 
-MCP 提供群列表、来源健康、消息搜索、分享搜索、消息上下文、增量更新和附件保存。附件可以来自 Discord Desktop 本地缓存或 DHT 已下载的本地副本。
+MCP 提供群列表、来源健康、消息搜索、分享搜索、消息上下文、增量更新和附件保存。附件保存只复制 Discord Desktop 已经缓存到本机的原件。

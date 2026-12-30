@@ -11,6 +11,7 @@ from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import sqlite3
+import threading
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -20,6 +21,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from .cli import load_settings, make_service, open_service
+from .tracker import DesktopTracker, enable_desktop_console
 
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -167,6 +169,8 @@ def _save_attachment(settings, source, ref):
 
 def create_server(settings: dict) -> MCPServer:
     server = MCPServer("discord-desktop-reader")
+    tracker = None
+    tracker_lock = threading.Lock()
 
     @server.tool(annotations=READ_ONLY, structured_output=True)
     async def list_groups(name: Keyword = "", page: Page = 1, page_size: PageSize = 30) -> dict[str, Any]:
@@ -256,6 +260,43 @@ def create_server(settings: dict) -> MCPServer:
                 results = service.sync_all(window_days=days)
                 return {"results": results, "inserted": sum(item.get("inserted", 0) for item in results)}
         return await to_thread.run_sync(update)
+
+    @server.tool(annotations=LOCAL_WRITE, structured_output=True)
+    async def start_history_tracking(group_id: Identifier | None = None, enable_console: bool = False) -> dict[str, Any]:
+        """启动本机接收器并复制脚本。在 Discord App 打开目标帖子后运行脚本，追踪会自动开始。"""
+        def start():
+            nonlocal tracker
+            with tracker_lock:
+                if tracker is not None:
+                    raise ValueError("已有追踪会话。请先停止它，再选择另一个帖子。")
+                session = DesktopTracker(settings, group_id)
+                try:
+                    restart = enable_console and enable_desktop_console(session.source.desktop_path)
+                    session.start()
+                except BaseException:
+                    session.stop()
+                    raise
+                tracker = session
+                return {**session.status(), "copied_to_clipboard": True, "discord_restart_required": restart}
+        return await to_thread.run_sync(start)
+
+    @server.tool(annotations=READ_ONLY, structured_output=True)
+    async def history_tracking_status() -> dict[str, Any]:
+        """查看本机接收器是否已连接，以及本轮新增的归档消息数。"""
+        with tracker_lock:
+            return tracker.status() if tracker is not None else {"status": "stopped"}
+
+    @server.tool(annotations=LOCAL_WRITE, structured_output=True)
+    async def stop_history_tracking() -> dict[str, Any]:
+        """关闭本机历史追踪接收器，保留已经写入的归档。"""
+        def stop():
+            nonlocal tracker
+            with tracker_lock:
+                if tracker is not None:
+                    tracker.stop()
+                    tracker = None
+            return {"status": "stopped"}
+        return await to_thread.run_sync(stop)
 
     @server.tool(annotations=LOCAL_WRITE, structured_output=True)
     async def download_attachment(source_id: Identifier, group_id: Identifier, msg_id: Identifier,

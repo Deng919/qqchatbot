@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import threading
 
 from .discord_desktop import DiscordDesktopReader, DiscordDesktopSourceConfig
 from .service import ReaderService
@@ -32,8 +33,7 @@ def make_service(settings: dict, *, writable: bool = True) -> ReaderService:
         parse_block_cache=bool(item.get("parse_block_cache", True)),
     ))
     store = MessageStore(settings["store_path"]) if writable and settings.get("store_path") else None
-    dht_database = settings.get("dht_database")
-    return ReaderService([source], store, dht_database=Path(dht_database) if dht_database else None)
+    return ReaderService([source], store)
 
 
 @contextmanager
@@ -70,8 +70,25 @@ def main(argv=None) -> int:
     run.add_argument("--days", type=int, default=30)
     run.add_argument("--interval", type=int, default=60)
     run.add_argument("--once", action="store_true")
+    track = sub.add_parser("track", help="准备 Discord 桌面客户端的内置历史追踪脚本")
+    track.add_argument("--group-id", help="可选的频道或帖子 ID，用于锁定目标")
+    track.add_argument("--enable-console", action="store_true", help="启用 Discord 开发者工具的快捷键")
     args = parser.parse_args(argv)
     settings = load_settings(args.config)
+    if args.command == "track":
+        from .tracker import DesktopTracker, enable_desktop_console
+        tracker = DesktopTracker(settings, args.group_id)
+        try:
+            if args.enable_console and enable_desktop_console(tracker.source.desktop_path):
+                print("Discord 控制台快捷键已启用，重启 Discord 后生效。", flush=True)
+            tracker.start()
+            print("追踪脚本已复制。请在 Discord App 打开目标帖子，再将脚本粘贴到控制台并按回车。", flush=True)
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            tracker.stop()
+        return 0
     if args.command == "run":
         from .worker import run
         return 0 if run({**settings, "window_days": args.days, "interval_seconds": args.interval}, once=args.once) else 0
