@@ -4,8 +4,14 @@
 	}
 	
 	if (window.DHT_LOADED) {
-		alert("Discord History Tracker is already loaded.");
-		return;
+		if (typeof window.DHT_UNLOAD === "function") {
+			window.DHT_UNLOAD();
+		} else {
+			document.getElementById("dht-ctrl-close")?.click();
+		}
+		if (window.DHT_LOADED) {
+			return false;
+		}
 	}
 	
 	/*[IMPORTS]*/
@@ -25,10 +31,14 @@
 	STATE.setup(port, token);
 	
 	let delayedStopRequests = 0;
+	let unloaded = false;
 	const stopTrackingDelayed = function(callback) {
 		delayedStopRequests++;
 		
 		window.setTimeout(() => {
+			if (unloaded) {
+				return;
+			}
 			STATE.setIsTracking(false);
 			delayedStopRequests--;
 			
@@ -43,6 +53,9 @@
 	let startRetry = 0;
 	
 	const onError = function(e) {
+		if (unloaded) {
+			return;
+		}
 		console.log(e);
 		GUI.setStatus(e.status === "DISCONNECTED" ? "Disconnected" : "Error");
 		stopTrackingDelayed(() => isSending = false);
@@ -116,6 +129,9 @@
 			onError(e);
 			return;
 		}
+		if (unloaded) {
+			return;
+		}
 		
 		try {
 			if (!messages.length) {
@@ -160,7 +176,22 @@
 		}
 	});
 	
+	window.DHT_UNLOAD = () => {
+		unloaded = true;
+		STATE.setIsTracking(false);
+		STATE.disconnect();
+		window.clearInterval(startRetry);
+		window.clearTimeout(waitUntilSendingFinishedTimer);
+		window.DHT_ON_UNLOAD.forEach(dispose => dispose());
+		GUI.hideSettings();
+		GUI.hideController();
+		delete window.DHT_ON_UNLOAD;
+		delete window.DHT_LOADED;
+		delete window.DHT_UNLOAD;
+	};
+
 	GUI.showController();
 	STATE.setIsTracking(true);
+	return true;
 })();
 /*[DEBUGGER]*/

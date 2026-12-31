@@ -2,9 +2,15 @@
 const STATE = (function() {
 	let serverPort = -1;
 	let serverToken = "";
+	let disconnected = false;
+	const pendingRequests = new Set();
 	
 	const post = function(endpoint, json) {
+		if (disconnected) {
+			return Promise.reject({ status: "DISCONNECTED" });
+		}
 		const aborter = new AbortController();
+		pendingRequests.add(aborter);
 		const timeout = window.setTimeout(() => aborter.abort(), 5000);
 		
 		return new Promise(async (resolve, reject) => {
@@ -32,6 +38,7 @@ const STATE = (function() {
 				}
 			} finally {
 				window.clearTimeout(timeout);
+				pendingRequests.delete(aborter);
 			}
 			
 			if (r.status === 200) {
@@ -95,6 +102,14 @@ const STATE = (function() {
 		setup(port, token) {
 			serverPort = port;
 			serverToken = token;
+		},
+
+		disconnect() {
+			disconnected = true;
+			for (const request of pendingRequests) {
+				request.abort();
+			}
+			pendingRequests.clear();
 		},
 		
 		onTrackingStateChanged(callback) {

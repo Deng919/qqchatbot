@@ -1,4 +1,6 @@
 import asyncio
+from contextlib import closing
+from dataclasses import replace
 from datetime import datetime, timezone
 from io import BytesIO
 import gzip
@@ -8,6 +10,7 @@ from discord_desktop_reader import MessageStore, ReaderService
 from discord_desktop_reader import DiscordDesktopReader, DiscordDesktopSourceConfig
 from discord_desktop_reader import discord_desktop
 from discord_desktop_reader.mcp import create_server
+from discord_desktop_reader.models import GroupRecord
 
 
 GUILD = "123456789012345"
@@ -31,6 +34,21 @@ def source(root, tmp_path, **kwargs):
         source_id="discord-desktop", account_id="desktop", desktop_path=root,
         attachment_cache_dir=tmp_path / "attachments", **kwargs,
     ))
+
+
+def test_incomplete_cache_preserves_known_forum_thread_metadata(tmp_path):
+    original = GroupRecord("discord", "desktop", THREAD, "缓存读取", THREAD,
+                           metadata={"guild_id": GUILD, "parent_id": CHANNEL, "channel_type": 11})
+    incomplete = replace(original, name=f"channel-{THREAD[-6:]}",
+                         metadata={"guild_id": GUILD, "parent_id": "", "channel_type": None})
+    with closing(MessageStore(tmp_path / "reader.sqlite")) as store:
+        for group in (original, incomplete):
+            store.upsert_groups("discord-desktop", [group])
+        name, metadata = store.connection.execute(
+            "SELECT name,metadata_json FROM reader_groups WHERE group_id=?", (THREAD,)
+        ).fetchone()
+    assert name == original.name
+    assert json.loads(metadata) == original.metadata
 
 
 def test_local_desktop_reader_discovers_forum_thread_and_reply(tmp_path):

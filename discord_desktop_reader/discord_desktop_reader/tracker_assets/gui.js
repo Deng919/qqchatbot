@@ -56,11 +56,7 @@ const GUI = (function() {
 			});
 			
 			controller.ui.btnClose.addEventListener("click", () => {
-				this.hideController();
-				this.deleteTrackingStyles();
-				window.DHT_ON_UNLOAD.forEach(f => f());
-				delete window.DHT_ON_UNLOAD;
-				delete window.DHT_LOADED;
+				window.DHT_UNLOAD();
 			});
 			
 			STATE.onTrackingStateChanged(isTracking => {

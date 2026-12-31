@@ -3,7 +3,9 @@ from contextlib import closing
 from io import BytesIO
 import json
 import re
+import shutil
 import sqlite3
+import subprocess
 from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -23,6 +25,78 @@ PARENT = "123456789012346"
 THREAD = "123456789012347"
 AUTHOR = "123456789012348"
 REPLY = "123456789012349"
+
+
+def test_reloading_tracker_replaces_renderer_session(monkeypatch):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required for the renderer lifecycle test")
+
+    from discord_desktop_reader import tracker
+
+    assets = tracker.files(tracker.__package__).joinpath("tracker_assets")
+    renderer_stubs = {
+        "webpack.js": "",
+        "discord.js": """
+            const DISCORD = {
+                isCompatible: () => true,
+                initialize() {},
+                setupMessageCallback() {
+                    window.DISCORD_DESKTOP_READER_ON_UNLOAD.push(() => observers--);
+                    observers++;
+                    return () => false;
+                },
+                stopLoadingOlderMessages() {}
+            };
+        """,
+        "dom.js": "",
+        "settings.js": "",
+        "gui.js": """
+            const GUI = {
+                showController() { controllers++; },
+                hideController() { controllers--; },
+                setStatus() {},
+                createTrackingStyles() {},
+                deleteTrackingStyles() {},
+                hideSettings() {}
+            };
+        """,
+    }
+
+    def asset(name):
+        if name in renderer_stubs:
+            return SimpleNamespace(read_text=lambda **_: renderer_stubs[name])
+        return assets.joinpath(name)
+
+    monkeypatch.setattr(tracker, "files", lambda _: SimpleNamespace(
+        joinpath=lambda _: SimpleNamespace(joinpath=asset)
+    ))
+    first = tracker.build_script(12345, "first-session", THREAD)
+    second = tracker.build_script(12346, "second-session", REPLY)
+    script = """
+        const assert = require("node:assert/strict");
+        let controllers = 0;
+        let observers = 0;
+        let nextTimer = 0;
+        const timers = new Set();
+        global.window = {
+            location: { origin: "https://discord.com" },
+            setInterval() { timers.add(++nextTimer); return nextTimer; },
+            clearInterval(id) { timers.delete(id); },
+            clearTimeout() {}
+        };
+        global.alert = () => { throw new Error("Unexpected renderer alert"); };
+    """ + f"""
+        assert.equal(eval({json.dumps(first)}), true);
+        assert.deepEqual([controllers, observers, timers.size], [1, 1, 1]);
+        assert.equal(eval({json.dumps(second)}), true);
+        assert.deepEqual([controllers, observers, timers.size], [1, 1, 1]);
+        window.DISCORD_DESKTOP_READER_UNLOAD();
+        assert.deepEqual([controllers, observers, timers.size], [0, 0, 0]);
+        assert.equal(window.DISCORD_DESKTOP_READER_LOADED, undefined);
+    """
+    subprocess.run([node, "-"], input=script, text=True, encoding="utf-8",
+                   check=True, capture_output=True, timeout=10)
 
 
 def test_embedded_tracker_archives_post_and_reply_via_loopback(tmp_path, monkeypatch):

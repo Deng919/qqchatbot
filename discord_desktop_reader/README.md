@@ -40,6 +40,8 @@ discord-desktop-reader --config reader.json track --group-id <帖子ID> --restar
 
 追踪状态包含待下载、已保存、可用副本和失败数量。MCP 导出优先使用已归档的原件。导出的图片副本使用实际格式的扩展名，文件名带「副本」，结果包含 `variant=usable_copy`。下载不完整或无法解码的响应会跳过。
 
+同一个 Discord 窗口可连续追踪多个帖子。加载下一轮时自动卸载上一轮的监听、定时器和请求。停止追踪或关闭追踪面板时同样会清理。
+
 需要在已打开的客户端中手动启动时，使用 `track --manual` 或 MCP 的 `manual=true`，再在目标帖子的控制台运行已复制的模块。
 
 ## 数据范围
@@ -49,6 +51,8 @@ discord-desktop-reader --config reader.json track --group-id <帖子ID> --restar
 源帖被删除或缓存被轮换后，SQLite 保留已经归档的正文和回复，附件目录保留已复制的文件。若源内容在首次同步前已从本地缓存消失，读取器无法恢复它。
 
 普通频道、公告频道、线程和论坛帖子会作为归档群。论坛帖子正文和回复共享同一个 `group_id`。查询和导出可以直接读取 `reader.sqlite`。
+
+缓存里暂时缺少线程资料时，目录仍保留已知的帖子名称、所属论坛和频道类型。
 
 ## MCP
 

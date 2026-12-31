@@ -159,8 +159,18 @@ class MessageStore:
         self.connection.executemany(
             """INSERT INTO reader_groups(source_id,group_id,name,native_group_id,metadata_json)
                VALUES(?,?,?,?,?) ON CONFLICT(source_id,group_id) DO UPDATE SET
-               name=excluded.name,native_group_id=excluded.native_group_id,metadata_json=excluded.metadata_json""",
-            [(source_id, g.group_id, g.name, g.native_group_id, json.dumps(g.metadata, ensure_ascii=False)) for g in groups],
+               name=CASE WHEN excluded.name='channel-' || substr(excluded.group_id,-6)
+                         THEN reader_groups.name ELSE excluded.name END,
+               native_group_id=excluded.native_group_id,
+               metadata_json=json_patch(reader_groups.metadata_json,excluded.metadata_json)""",
+            [
+                (source_id, group.group_id, group.name, group.native_group_id,
+                 json.dumps({
+                     key: value for key, value in group.metadata.items()
+                     if key not in ("parent_id", "channel_type") or value not in (None, "")
+                 }, ensure_ascii=False))
+                for group in groups
+            ],
         )
         self.connection.commit()
 

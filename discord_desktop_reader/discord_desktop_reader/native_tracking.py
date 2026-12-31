@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import atexit
-from contextlib import closing
+from contextlib import closing, suppress
 import os
 from pathlib import Path
 import socket
@@ -156,22 +156,27 @@ class NativeTracking:
                 dialog.dismiss()
 
             page.on("dialog", handle_dialog)
-            page.evaluate(self.tracker.script(auto_scroll=True, through_known=self.through_known))
-            self.phase = "tracking"
-            deadline = monotonic() + 600
-            while not self._cancel.is_set() and monotonic() < deadline:
-                if dialogs:
-                    raise ValueError("当前 Discord 画面无法启动追踪，请确认帖子已完全打开")
-                self.client_status = page.evaluate("document.getElementById('dht-ctrl-status')?.textContent ?? ''")
-                if self.client_status == "Reached End":
-                    return
-                if self.client_status in {"Error", "Disconnected"}:
-                    raise ValueError("Discord 追踪模块无法写入本机归档")
-                if self.client_status == "No Messages":
-                    raise ValueError("Discord 已打开目标，但追踪模块未读到消息列表")
-                self._cancel.wait(0.35)
-            if not self._cancel.is_set():
-                raise ValueError("达到单轮追踪时限，已保存收到的消息")
+            try:
+                if page.evaluate(self.tracker.script(auto_scroll=True, through_known=self.through_known)) is False:
+                    raise ValueError("Discord 未能卸载上一轮追踪")
+                self.phase = "tracking"
+                deadline = monotonic() + 600
+                while not self._cancel.is_set() and monotonic() < deadline:
+                    if dialogs:
+                        raise ValueError("当前 Discord 画面无法启动追踪，请确认帖子已完全打开")
+                    self.client_status = page.evaluate("document.getElementById('dht-ctrl-status')?.textContent ?? ''")
+                    if self.client_status == "Reached End":
+                        return
+                    if self.client_status in {"Error", "Disconnected"}:
+                        raise ValueError("Discord 追踪模块无法写入本机归档")
+                    if self.client_status == "No Messages":
+                        raise ValueError("Discord 已打开目标，但追踪模块未读到消息列表")
+                    self._cancel.wait(0.35)
+                if not self._cancel.is_set():
+                    raise ValueError("达到单轮追踪时限，已保存收到的消息")
+            finally:
+                with suppress(PlaywrightError):
+                    page.evaluate("() => window.DISCORD_DESKTOP_READER_UNLOAD?.()")
 
 
 def _origin(url: str) -> str:
