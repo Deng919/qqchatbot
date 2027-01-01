@@ -38,7 +38,7 @@ Windows 计划任务使用 [归档工作器](scripts/run_reader_archive_task.py)
 codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config (Resolve-Path reader.json)
 ```
 
-MCP 可以查群、原话、前后文、链接、图片和文件，按群补导，按需保存附件，查找可加入归档的群，并把已确认的群加入自动归档范围。
+先用 `list_accounts` 核对账号，`search_groups` 搜索来源目录。未加入归档的 QQ 群可以临时查本机快照中的原话、前后文、链接、图片和文件。普通查询不会订阅群或保存附件。`get_status` 区分上游刷新和归档导入，`remove_group` 停止后续导入并保留历史。
 
 添加群时先调用 `discover_source_groups` 确认平台、群名、群号和来源，再调用 `add_group`。QQ 群需要出现在可读群目录中。微信新群需要先有自己的上游归档来源。
 

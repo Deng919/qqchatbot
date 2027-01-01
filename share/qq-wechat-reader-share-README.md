@@ -44,7 +44,20 @@ qq-wechat-reader --config reader.json run --interval 600
 
 ## MCP 和 Windows 计划
 
-安装 `python -m pip install ".[mcp]"` 后，可用 `qq-wechat-reader-mcp --config reader.json` 提供 stdio 服务。先同步建立独立库。工具提供列群、查原话、查分享和前后文、指定群补导、保存本机附件和启动独立导入。查询和写入均使用 `store_path`。
+安装 `python -m pip install ".[mcp]"` 后，可用 `qq-wechat-reader-mcp --config reader.json` 提供 stdio 服务。配置需要指定 `store_path`。临时查询 QQ 群无需首次导入，查历史归档前请完成同步。
+
+## 查一个没有加入归档的 QQ 群
+
+1. 调用 `list_accounts()` 核对配置绑定的账号、昵称和快照时间。昵称可能缺失，绑定信息不能证明客户端正在登录。
+2. 调用 `search_groups(platform="qq", query="课程关键词")` 搜群名或精确群号。用返回的 `source_id` 和字符串 `group_id` 定位。旧工具 `discover_source_groups(name=...)` 仍可用。`in_archive` 表示已有群条目，`collection_enabled` 表示是否自动导入。两者相互独立。
+3. 用 `search_messages` 查原话，用 `search_shares` 查文件、图片、链接和转发。指定 QQ 来源和群时，默认 `mode="auto"` 有历史消息就查归档，否则临时读本机快照。若导入落后或已经停订，传 `mode="source"` 查快照。跨群搜索只查归档，`mode="archive"` 也只查归档。
+4. 临时读取默认最近 30 天，每次最多 31 天，日期包含首尾。按日浏览时可省略消息关键词。用 `get_message_context` 核对通知和后续更正。查看上下文或按要求调用 `download_attachment` 时，沿用命中的来源、群号、消息 ID、`mode` 和起止日期。保存附件还需 `attachment_id` 和可校验的本地原件。
+
+临时查询只在内存中整理指定群的消息，不写归档、游标和订阅，不自动下载附件。快照缺失的内容无法查询。若 `stale=true`，结果来自这个 MCP 进程上次成功读取的群目录。检查 `unavailable_sources`、`get_status()` 的上游时间和导入结果，不能用忙碌或无结果判定已退群。
+
+长期跟踪需要明确指定。用 `add_group` 启用，`remove_group` 停止后续导入并保留已有历史。范围按来源、账号和群保存，下一轮生效。移除也适用于配置名单和默认全选，重新添加即可恢复。两者都不会改变 QQ 群成员关系。
+
+## 定时导入
 
 可选建名为 `QQWeChatReader-ArchiveImport` 的 Windows 当前用户计划，用 `pythonw.exe` 执行 `"启动脚本绝对路径/run_reader_archive_task.py" --config "绝对配置路径"`。登录后触发，启用失败重试，禁止多开。脚本和 `qq-wechat-reader ... run` 共用同一个归档工作器。在配置加 `"windows_task": "QQWeChatReader-ArchiveImport"` 后，MCP 的 `start_archive_import()` 可以启动这个入库计划。
 

@@ -11,15 +11,16 @@ from qq_wechat_reader.adapters import QQReader, WeChatArchiveReader, WeChatSourc
 
 
 def make_qq(tmp_path):
+    from contextlib import closing
     root = tmp_path / "qq"
     root.mkdir()
-    with sqlite3.connect(root / "group_info.db") as db:
+    with closing(sqlite3.connect(root / "group_info.db")) as db, db:
         db.execute('CREATE TABLE group_list ("60001" INTEGER,"60007" TEXT,"60040" BLOB)')
         db.execute('INSERT INTO group_list VALUES (100,?,?)', ("QQ synthetic", b""))
-    with sqlite3.connect(root / "nt_msg.db") as db:
+    with closing(sqlite3.connect(root / "nt_msg.db")) as db, db:
         db.execute('CREATE TABLE group_msg_table ("40001" INTEGER,"40020" TEXT,"40021" TEXT,"40027" INTEGER,"40050" INTEGER,"40800" BLOB)')
         db.execute('INSERT INTO group_msg_table VALUES (?,?,?,?,?,?)', (9001, "12345", "100", 12345, 1790000000, b""))
-    with sqlite3.connect(root / "group_msg_fts.db") as db:
+    with closing(sqlite3.connect(root / "group_msg_fts.db")) as db, db:
         db.execute('''CREATE TABLE group_msg_fts (
             "41700" INTEGER PRIMARY KEY,"40001" INTEGER,"40050" INTEGER,"40020" TEXT,
             "40021" TEXT,"40027" INTEGER,"41701" TEXT,"41702" TEXT,"41703" TEXT,"41704" TEXT)''')
@@ -121,14 +122,14 @@ def test_sync_all_identifies_a_configured_group_missing_from_current_catalog(tmp
     qq = make_qq(tmp_path)
     settings = {"store_path": str(tmp_path / "reader.sqlite"),
                 "sources": [{"kind": "qq", "source_id": "qq-local", "account_id": "10001",
-                             "db_dir": str(qq), "group_ids": ["100", "881292066"]}]}
+                             "db_dir": str(qq), "group_ids": ["100", "999"]}]}
     now = datetime(2027, 1, 1, tzinfo=timezone.utc)
     from qq_wechat_reader.cli import open_service
 
     with open_service(settings) as service:
         results = service.sync_all(window_days=365, now=now)
-    missing = next(item for item in results if item.get("group_id") == "881292066")
-    assert missing == {"source_id": "qq-local", "group_id": "881292066",
+    missing = next(item for item in results if item.get("group_id") == "999")
+    assert missing == {"source_id": "qq-local", "group_id": "999",
                        "group_name": "", "status": "unavailable",
                        "error_code": "group_not_in_catalog"}
 
@@ -317,11 +318,58 @@ def test_archive_worker_keeps_failed_group_identity_in_status(tmp_path):
         "window_days": 365,
         "interval_seconds": 1,
         "sources": [{"kind": "qq", "source_id": "qq-local", "account_id": "10001",
-                     "db_dir": str(source_path), "group_ids": ["100", "881292066"]}],
+                     "db_dir": str(source_path), "group_ids": ["100", "999"]}],
     }
     assert run(settings, once=True) == 1
     status = json.loads((tmp_path / "collection-status.json").read_text(encoding="utf-8"))
     assert status["sources"]["qq-local"]["failed_groups"] == [{
-        "group_id": "881292066", "name": "", "error_code": "group_not_in_catalog",
+        "group_id": "999", "name": "", "error_code": "group_not_in_catalog",
     }]
 
+
+def test_disabled_config_group_and_fresh_directory_each_round(tmp_path):
+    from qq_wechat_reader.cli import open_service
+    from qq_wechat_reader.worker import run
+    from qq_wechat_reader.pipeline_lock import pipeline_lock
+
+    root = make_qq(tmp_path)
+    source = {"kind": "qq", "source_id": "sample", "account_id": "42", "db_dir": str(root)}
+    settings = {"sources": [source], "store_path": str(tmp_path / "store.sqlite"),
+                "window_days": 365, "pipeline_lock_timeout_seconds": 1}
+    with pipeline_lock(settings, timeout=1):
+        cycles = []
+        run(settings, once=True, on_cycle=cycles.append)
+        assert cycles[0][0]["status"] == "success"
+    for scope in ({}, {"group_ids": ["100"]}):
+        source.update(scope)
+        with open_service(settings) as service:
+            assert service.remove_group("sample", "100")["status"] == "removed"
+            assert service.sync_all() == []
+            assert service.add_group("sample", "100")["status"] == "added"
+            assert service.sync_all()[0]["status"] == "success"
+    with open_service(settings) as service:
+        assert service.sync_all()[0]["status"] == "success"
+        with sqlite3.connect(root / "group_info.db") as db:
+            db.execute("DELETE FROM group_list")
+        assert service.sync_all()[0]["error_code"] == "group_not_in_catalog"
+
+
+def test_published_db_can_be_replaced_during_read(tmp_path):
+    from contextlib import closing
+    from qq_wechat_reader.qq_snapshot import snapshot
+
+    root = make_qq(tmp_path)
+    reader = QQReader(root, 42)
+    settings = {"store_path": str(tmp_path / "archive.sqlite")}
+    fresh = root / "new.db"
+    with closing(sqlite3.connect(fresh)) as db:
+        db.executescript("CREATE TABLE group_list ([60001] INTEGER, [60007] TEXT);"
+                         "INSERT INTO group_list VALUES (101, 'new');")
+    with snapshot(settings, reader) as pinned:
+        with closing(sqlite3.connect((pinned.db_dir / "group_info.db").as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("BEGIN")
+            assert db.execute("SELECT [60001] FROM group_list").fetchone()[0] == 100
+            fresh.replace(root / "group_info.db")
+            assert db.execute("SELECT [60001] FROM group_list").fetchone()[0] == 100
+    assert reader.group_catalog()[0].group_id == "101"
+    assert not list(tmp_path.glob(".qq-read-*"))

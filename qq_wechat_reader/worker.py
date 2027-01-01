@@ -1,6 +1,7 @@
 """Run the independent archive importer used by CLI and Windows tasks."""
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Callable
 from .cli import load_settings, open_service
 from .pipeline_lock import pipeline_lock
 from .runtime import UnifiedArchiveRuntime
+from .qq_snapshot import snapshot
 
 
 def status_path(settings: dict) -> Path:
@@ -40,6 +42,31 @@ def record_status(settings: dict, results: list[dict]) -> None:
     staging.replace(target)
 
 
+@contextmanager
+def import_sources(settings, service, timeout):
+    # Serialize archive writers independently of the upstream file publisher.
+    original = service.sources
+    has_qq = any(src.platform == "qq" for src in original.values())
+    lock = settings
+    if has_qq:
+        lock = {**settings, "pipeline_lock_path": str(Path(settings["store_path"]).with_suffix(".import.lock"))}
+    with pipeline_lock(lock, timeout=timeout), ExitStack() as stack:
+        publisher_locked = not has_qq
+
+        def lock_publisher():
+            nonlocal publisher_locked
+            if not publisher_locked:
+                stack.enter_context(pipeline_lock(settings, timeout=timeout))
+                publisher_locked = True
+
+        try:
+            service.sources = {key: stack.enter_context(snapshot(settings, src, fallback=lock_publisher))
+                               for key, src in original.items()}
+            yield
+        finally:
+            service.sources = original
+
+
 def run(settings: dict, *, once: bool = False, stop_event: threading.Event | None = None,
         on_cycle: Callable[[list[dict]], None] | None = None) -> int:
     """Run synchronized source reads and write one status file for every cycle."""
@@ -54,7 +81,7 @@ def run(settings: dict, *, once: bool = False, stop_event: threading.Event | Non
         while not stop_event.is_set():
             try:
                 timeout = max(1, float(settings.get("pipeline_lock_timeout_seconds", 180)))
-                with pipeline_lock(settings, timeout=timeout):
+                with import_sources(settings, service, timeout):
                     results = runtime.collect_once()
             except TimeoutError:
                 results = [

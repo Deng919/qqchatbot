@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS reader_group_enrollments (
   group_id TEXT NOT NULL,
   PRIMARY KEY (source_id, account_id, group_id)
 );
+CREATE TABLE IF NOT EXISTS reader_group_exclusions (
+  source_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  group_id TEXT NOT NULL,
+  PRIMARY KEY (source_id, account_id, group_id)
+);
 CREATE TABLE IF NOT EXISTS reader_messages (
   platform TEXT NOT NULL,
   account_id TEXT NOT NULL,
@@ -84,6 +90,15 @@ def enrolled_group_ids(db, source_id: str, account_id: str) -> frozenset[str]:
     return frozenset(row[0] for row in rows)
 
 
+def excluded_group_ids(db, source_id: str, account_id: str) -> frozenset[str]:
+    # Pre-existing archives may be opened read-only before the next schema migration.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='reader_group_exclusions'").fetchone():
+        return frozenset()
+    rows = db.execute("""SELECT group_id FROM reader_group_exclusions
+                         WHERE source_id=? AND account_id=?""", (source_id, account_id))
+    return frozenset(row[0] for row in rows)
+
+
 class MessageStore:
     """A standalone, queryable raw-message store with idempotent ingestion."""
 
@@ -98,13 +113,18 @@ class MessageStore:
     def close(self) -> None:
         self.connection.close()
 
-    def enroll_group(self, source_id: str, account_id: str, group_id: str) -> bool:
+    def set_group_enabled(self, source_id, account_id, group_id, enabled):
+        key = (source_id, account_id, group_id)
+        insert, delete = "reader_group_enrollments", "reader_group_exclusions"
+        if not enabled:
+            insert, delete = delete, insert
         with self.connection:
-            result = self.connection.execute(
-                "INSERT OR IGNORE INTO reader_group_enrollments VALUES(?,?,?)",
-                (source_id, account_id, group_id),
-            )
-            return result.rowcount == 1
+            self.connection.execute(
+                f"DELETE FROM {delete} WHERE source_id=? AND account_id=? AND group_id=?", key)
+            return self.connection.execute(f"INSERT OR IGNORE INTO {insert} VALUES(?,?,?)", key).rowcount == 1
+
+    def enroll_group(self, source_id: str, account_id: str, group_id: str) -> bool:
+        return self.set_group_enabled(source_id, account_id, group_id, True)
 
     def read(self, source_id: str, group_id: str, start: datetime, end: datetime):
         """Iterate saved messages without opening any upstream source."""

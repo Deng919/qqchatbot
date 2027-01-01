@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from .models import GroupRecord, MessageRecord, SourceHealth
 from .protocol import MessageSource, ReaderError
-from .store import MessageStore, enrolled_group_ids
+from .store import MessageStore, enrolled_group_ids, excluded_group_ids
 
 
 def group_catalog(source):
@@ -26,13 +26,48 @@ class ReaderService:
         self.store = store
         self.groups = groups or {}
 
-    def allowed_groups(self, source, db=None):
+    def group_scope(self, source, db=None):
         allowed = self.groups.get(source.source_id)
         if db is None and self.store is not None:
             db = self.store.connection
-        if allowed is not None and db is not None:
-            return allowed | enrolled_group_ids(db, source.source_id, source.account_id)
+        if db is None:
+            return allowed, frozenset()
+        excluded = excluded_group_ids(db, source.source_id, source.account_id)
+        if allowed is not None:
+            allowed = (allowed | enrolled_group_ids(db, source.source_id, source.account_id)) - excluded
+        return allowed, excluded
+
+    def allowed_groups(self, source, db=None):
+        allowed, excluded = self.group_scope(source, db)
+        if allowed is None and excluded:
+            return frozenset(g.group_id for g in group_catalog(source)) - excluded
         return allowed
+
+    def remove_group(self, source_id, group_id):
+        source = self.sources[source_id]
+        allowed, excluded = self.group_scope(source)
+        result = {"source_id": source_id, "group_id": group_id, "collection_enabled": False}
+        if group_id in excluded:
+            return {**result, "status": "already_disabled"}
+        if allowed is None:
+            known = self.store.connection.execute(
+                "SELECT 1 FROM reader_groups g JOIN reader_sources s USING(source_id) "
+                "WHERE g.source_id=? AND g.group_id=? AND s.account_id=?",
+                (source_id, group_id, source.account_id)).fetchone()
+            if not known and not any(g.group_id == group_id for g in group_catalog(source)):
+                return {"status": "not_found", "source_id": source_id, "group_id": group_id}
+        elif group_id not in allowed:
+            return {**result, "status": "already_disabled"}
+        self.store.set_group_enabled(source_id, source.account_id, group_id, False)
+        return {**result, "status": "removed", "history_retained": True}
+
+    def read_on_demand(self, source_id, group_id, start, end):
+        source = self.sources.get(source_id)
+        if source is None or source.platform != "qq" or not group_id:
+            raise ValueError("临时查询需要准确的 QQ 来源和群号")
+        if not any(g.group_id == group_id for g in group_catalog(source)):
+            raise ValueError("当前 QQ 快照目录没有这个群，请核对账号与快照时间")
+        return source.read_messages(group_id, start, end)
 
     def add_group(self, source_id, group_id):
         if self.store is None:
@@ -134,7 +169,7 @@ class ReaderService:
             except Exception:
                 results.append({"source_id": source.source_id, "status": "unavailable"})
                 continue
-            requested = self.allowed_groups(source) or frozenset()
+            requested = self.group_scope(source)[0] or frozenset()
             for missing_id in sorted(requested - {group.group_id for group in groups}):
                 row = self.store.connection.execute(
                     "SELECT name FROM reader_groups WHERE source_id=? AND group_id=?",

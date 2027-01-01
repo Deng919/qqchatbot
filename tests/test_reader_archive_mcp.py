@@ -16,6 +16,11 @@ from mcp.client.stdio import stdio_client
 
 from qq_wechat_reader.archive_mcp import start_plan, start_upstream
 
+if __package__:
+    from .test_qq_wechat_reader import make_qq
+else:
+    from test_qq_wechat_reader import make_qq
+
 
 def test_independent_mcp_imports_queries_and_downloads_without_desktop(tmp_path):
     path = tmp_path / "upstream.sqlite"
@@ -61,7 +66,7 @@ def test_independent_mcp_imports_queries_and_downloads_without_desktop(tmp_path)
                 assert {t.name for t in (await session.list_tools()).tools} == {
                     "list_groups", "search_messages", "get_message_context", "search_shares",
                     "update_messages", "download_attachment", "start_collection", "start_archive_import",
-                    "discover_source_groups", "add_group",
+                    "discover_source_groups", "add_group", "remove_group", "list_accounts", "get_status", "search_groups",
                 }
 
                 async def call(tool, **args):
@@ -148,9 +153,95 @@ def test_last_import_exposes_failed_group_identity(tmp_path):
     (tmp_path / "collection-status.json").write_text(json.dumps({
         "updated_at": "2026-12-14T08:00:00+00:00",
         "sources": {"qq-local": {"inserted": 0, "success": 1, "failed": 1,
-                                   "failed_groups": [{"group_id": "881292066", "name": "",
+                                   "failed_groups": [{"group_id": "999", "name": "",
                                                       "error_code": "group_not_in_catalog"}]}},
     }), encoding="utf-8")
     result = _last_import({"store_path": str(tmp_path / "reader.sqlite")})
-    assert result["failed_groups"] == [{"source_id": "qq-local", "group_id": "881292066",
+    assert result["failed_groups"] == [{"source_id": "qq-local", "group_id": "999",
                                         "name": "", "error_code": "group_not_in_catalog"}]
+
+
+def test_qq_temporary_mcp_read_while_publishing(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from qq_wechat_reader.adapters import QQReader
+    from qq_wechat_reader.archive_mcp import create_server
+    from qq_wechat_reader.pipeline_lock import pipeline_lock
+
+    root = make_qq(tmp_path)
+    with closing(sqlite3.connect(root / "profile_info.db")) as db:
+        db.executescript("CREATE TABLE profile_info_v6 ([1002] INTEGER,[20002] TEXT);"
+                         "INSERT INTO profile_info_v6 VALUES(42,'demo');")
+    artifact = tmp_path / "example.pdf"
+    artifact.write_bytes(b"synthetic attachment")
+    read = QQReader.read_messages
+
+    def with_file(self, group_id, start, end):
+        for item in read(self, group_id, start, end):
+            yield replace(item, attachments=({"kind": "file", "name": artifact.name,
+                                             "md5": hashlib.md5(artifact.read_bytes()).hexdigest(),
+                                             "path": str(artifact)},))
+
+    monkeypatch.setattr(QQReader, "read_messages", with_file)
+    archive = tmp_path / "reader.sqlite"
+    settings = {"store_path": str(archive), "download_dir": str(tmp_path / "saved"),
+                "sources": [{"kind": "qq", "source_id": "demo", "account_id": "42",
+                             "db_dir": str(root), "group_ids": [], "attachment_roots": [str(tmp_path)]}]}
+    server = create_server(settings)
+    scope = {"source_id": "demo", "group_id": "100"}
+    dates = {"date_from": "2026-09-20", "date_to": "2026-09-23"}
+
+    async def call(name, **args):
+        result = await server.call_tool(name, args)
+        return result.structured_content
+
+    async def run():
+        with pipeline_lock(settings, timeout=1):
+            assert (await call("list_accounts"))["accounts"][0]["nickname"] == "demo"
+            group = (await call("search_groups", query="SYNTH"))["groups"][0]
+            assert not group["in_archive"] and not group["collection_enabled"] and not group["stale"]
+            assert group["account_id"] == "42"
+            result = await call("search_messages", query="hello", **scope, **dates)
+            assert result["mode"] == "source" and result["total"] == 1
+            result = await call("search_shares", kind="file", extension="pdf", **scope, **dates)
+            hit = result["results"][0]
+            context = await call("get_message_context", msg_id=hit["msg_id"], **scope, **dates)
+            assert context["messages"][0]["text"] == "hello"
+            assert not (tmp_path / "saved").exists()
+            saved = await call("download_attachment", msg_id=hit["msg_id"],
+                               attachment_id=hit["attachments"][0]["attachment_id"], **scope, **dates)
+            assert Path(saved["path"]).read_bytes() == artifact.read_bytes()
+            assert not archive.exists() and not list(tmp_path.glob(".qq-read-*"))
+            (root / "group_info.db").rename(root / "gone.db")
+            stale = await call("search_groups", query="100")
+            assert stale["groups"][0]["stale"] and stale["unavailable_sources"]
+            (root / "gone.db").rename(root / "group_info.db")
+            assert (await call("add_group", **scope))["status"] == "added"
+            assert (await call("update_messages", **scope, **dates))["inserted"] == 1
+            assert (await call("remove_group", **scope))["status"] == "removed"
+            assert (await call("remove_group", **scope))["status"] == "already_disabled"
+            after = (await call("search_groups", query="100"))["groups"][0]
+            assert after["in_archive"] and not after["collection_enabled"]
+            assert (await call("search_messages", query="hello", **scope))["mode"] == "archive"
+            assert (await call("add_group", **scope))["status"] == "added"
+
+    asyncio.run(run())
+
+
+def test_on_demand_guardrails_and_busy_report(tmp_path):
+    from qq_wechat_reader.archive_mcp import query_data, source_status
+    from datetime import date
+
+    settings = {"store_path": str(tmp_path / "reader.sqlite"),
+                "sources": [{"kind": "qq", "source_id": "demo", "account_id": "42",
+                             "db_dir": str(make_qq(tmp_path)), "group_ids": []}]}
+    for src, gid, start in [("other", "100", 1), ("demo", "999", 1), ("demo", "100", 2)]:
+        with pytest.raises(ValueError):
+            with query_data(settings, timezone.utc, "source", src, gid, date(2026, 1, 1), date(2026, start, 1)):
+                pytest.fail("invalid query")
+    (tmp_path / "collection-status.json").write_text(json.dumps({
+        "updated_at": "2026-12-01T01:00:00+00:00",
+        "sources": {"demo": {"success": 0, "failed": 1, "inserted": 0, "errors": ["pipeline_busy"]}}}))
+    (tmp_path / "qq-upstream-status.json").write_text(json.dumps({
+        "state": "running", "sources": [{"source_id": "demo", "success": True, "message": "private"}]}))
+    report = source_status(settings)
+    assert report["import_busy_sources"] == ["demo"] and "private" not in json.dumps(report)

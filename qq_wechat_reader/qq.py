@@ -9,6 +9,7 @@ Safety: opens databases in read-only URI mode, never writes to them.
 
 from __future__ import annotations
 
+from contextlib import closing
 import base64
 import binascii
 import json
@@ -533,21 +534,13 @@ class NTQQCollector:
         """Load group_id -> name from group_info.db."""
         if self._group_names is not None:
             return
-        self._group_names = {}
 
         group_info_path = self.db_dir / "group_info.db"
         if not group_info_path.exists():
             raise FileNotFoundError(f"group_info.db not found at {group_info_path}")
 
-        conn = sqlite3.connect(f"{group_info_path.resolve().as_uri()}?mode=ro", uri=True)
-        conn.row_factory = sqlite3.Row
-        cur = conn.cursor()
-        cur.execute('SELECT "60001","60007" FROM group_list')
-        for row in cur.fetchall():
-            gid = row["60001"]
-            name = row["60007"]
-            self._group_names[gid] = name
-        conn.close()
+        with closing(sqlite3.connect(group_info_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            self._group_names = dict(conn.execute('SELECT [60001],[60007] FROM group_list'))
 
     def _open_msg_db(self) -> sqlite3.Connection:
         msg_db_path = self.db_dir / "nt_msg.db"

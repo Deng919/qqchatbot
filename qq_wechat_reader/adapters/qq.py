@@ -15,10 +15,15 @@ class QQReader(MessageSource):
 
     def __init__(self, db_dir: str | Path, account_id: str | int, timezone_name: str = "Asia/Shanghai"):
         self.db_dir = Path(db_dir)
+        self.timezone_name = timezone_name
         self.account_id = str(account_id)
         self.source_id = f"qq:{self.account_id}"
         self._collector = NTQQCollector(self.db_dir, int(account_id) if str(account_id).isdigit() else 0, timezone_name)
         self._groups: dict[str, GroupRecord] = {}
+
+    def refresh(self):
+        self._groups.clear()
+        self._collector = NTQQCollector(self.db_dir, self._collector.qq_number, self.timezone_name)
 
     def group_catalog(self):
         return [GroupRecord(self.platform, self.account_id, str(group_id), name or str(group_id),
@@ -42,7 +47,7 @@ class QQReader(MessageSource):
     def read_messages(self, group_id: str, start: datetime, end: datetime):
         group = self._groups.get(str(group_id))
         if group is None:
-            self.discover_groups()
+            self._groups = {item.group_id: item for item in self.group_catalog()}
             group = self._groups.get(str(group_id))
         if group is None:
             raise ReaderError(f"QQ 群不存在: {group_id}")

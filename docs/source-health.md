@@ -26,6 +26,8 @@ QQ 会综合启用群的同步结果、来源刷新任务和 `source-refresh.jso
 
 Codex 的 `update_messages` 可以把一个群已有的来源数据补导到独立归档，返回新增和重复条数。独立归档与旧主库各自记录导入时间。微信采集是否停更仍应看上游心跳。[MCP 用法](archive-mcp.md)
 
+MCP 的 `get_status` 返回上一轮导入、忙碌来源和 QQ 上游时间。`pipeline_busy` 表示未取得锁，不能判定群已消失。`group_not_in_catalog` 表示配置群未出现在本轮目录中，应核对账号、来源和目录时间。`stale` 只标识回退到会话缓存，仍需核对快照新鲜度。
+
 ## 开发排查
 
 已登录时 `GET /api/source-health` 返回 `sources` 与 `issues`。来源状态为 `ok`、`unknown` 或 `unavailable`，结合 `last_success_at` 和具体故障类别判断。接口不触发同步。独立读取器的 `health` 检查来源能否打开，不能替代对上游心跳的判断。

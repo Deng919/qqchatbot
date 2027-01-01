@@ -6,7 +6,7 @@
 
 ## 注册独立 MCP
 
-先按[独立读取器指南](qq-wechat-reader.md)准备含 `store_path` 的 JSON 配置并完成首次导入。安装可选依赖后注册。
+先按[独立读取器指南](qq-wechat-reader.md)准备含 `store_path` 的 JSON 配置。只查 QQ 快照可跳过下面的 sync 命令。安装可选依赖后注册。
 
 ```powershell
 python -m pip install -e ".[mcp]"
@@ -19,6 +19,10 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 
 | 操作 | 工具 |
 | --- | --- |
+| 核对绑定账号与来源 | `list_accounts` |
+| 查看上游和导入状态 | `get_status` |
+| 搜索可读目录，含未归档群 | `search_groups` |
+| 停止归档并保留历史 | `remove_group` |
 | 选群、核对近期记录 | `list_groups` |
 | 按平台、群名或群号查现有来源中的群 | `discover_source_groups` |
 | 把指定群加入自动归档 | `add_group` |
@@ -29,6 +33,17 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 | 保存指定附件的已校验本机副本 | `download_attachment` |
 | 启动 QQ 或微信上游采集 | `start_collection(platform)` |
 | 启动已有消息的独立归档导入 | `start_archive_import()` |
+
+## 查一个没有加入归档的 QQ 群
+
+1. 调用 `list_accounts()` 核对配置绑定的账号、昵称和快照时间。昵称可能缺失，绑定信息不能证明客户端正在登录。
+2. 调用 `search_groups(platform="qq", query="课程关键词")` 搜群名或精确群号。用返回的 `source_id` 和字符串 `group_id` 定位。旧工具 `discover_source_groups(name=...)` 仍可用。`in_archive` 表示已有群条目，`collection_enabled` 表示是否自动导入。两者相互独立。
+3. 用 `search_messages` 查原话，用 `search_shares` 查文件、图片、链接和转发。指定 QQ 来源和群时，默认 `mode="auto"` 有历史消息就查归档，否则临时读本机快照。若导入落后或已经停订，传 `mode="source"` 查快照。跨群搜索只查归档，`mode="archive"` 也只查归档。
+4. 临时读取默认最近 30 天，每次最多 31 天，日期包含首尾。按日浏览时可省略消息关键词。用 `get_message_context` 核对通知和后续更正。查看上下文或按要求调用 `download_attachment` 时，沿用命中的来源、群号、消息 ID、`mode` 和起止日期。保存附件还需 `attachment_id` 和可校验的本地原件。
+
+临时查询只在内存中整理指定群的消息，不写归档、游标和订阅，不自动下载附件。快照缺失的内容无法查询。若 `stale=true`，结果来自这个 MCP 进程上次成功读取的群目录。检查 `unavailable_sources`、`get_status()` 的上游时间和导入结果，不能用忙碌或无结果判定已退群。
+
+长期跟踪需要明确指定。用 `add_group` 启用，`remove_group` 停止后续导入并保留已有历史。范围按来源、账号和群保存，下一轮生效。移除也适用于配置名单和默认全选，重新添加即可恢复。两者都不会改变 QQ 群成员关系。
 
 查分享用起止日期、`kind`、`query`、`sender` 或 `extension` 限定范围。查单日时，分享搜索传相同起止日。上下文保持同一 `source_id`、`group_id`、`msg_id`，用 `first_id` 或 `last_id` 作翻页游标。查看附近发言时，留意更正或补充。
 
@@ -52,7 +67,7 @@ codex mcp add qq-digest -- python -m qq_wechat_reader.archive_mcp --config $read
 ## 启动采集和导入
 
 - `start_collection(platform="wechat")` 启动获取微信新消息的上游计划 `QQDigest-WeChatArchive`。如需启用这个入口，在独立配置中把 `wechat_windows_task` 设为该任务名。[微信计划说明](wechat-sources.md#windows-上游采集自启)
-- `start_collection(platform="qq")` 启动 `QQWeChatReader-QQUpstream` 计划：它复用现成的 `qq_digest.refresh.refresh_database` 刷新 QQ 可读快照，不启动 QQ Digest 应用。需要在独立配置中把 `qq_windows_task` 设为该任务名。刷新结果见独立读取器旁的 `qq-upstream-status.json`。工具需要明确的平台，以便只启动所选来源。
+- 独立仓库版的 `start_collection(platform="qq")` 可启动 `QQWeChatReader-QQUpstream` 计划：它复用现成的 `qq_digest.refresh.refresh_database` 刷新 QQ 可读快照，不启动 QQ Digest 应用。需要在独立配置中把 `qq_windows_task` 设为该任务名。刷新结果见独立读取器旁的 `qq-upstream-status.json`。本仓库内置的兼容版未包含 QQ 上游启动实现，调用会返回未配置。
 - `start_archive_import()` 启动 `QQWeChatReader-ArchiveImport`，把已有的 QQ 本地消息和微信上游归档导入独立库。返回上一轮完成时间、导入数和群结果。上一轮记录与本次启动请求分别返回。
 
 启动工具检查已登记任务及其启动方式，分别返回已在运行、已请求启动、未配置或不可用。Windows 接受请求后的采集和导入结果，分别看微信上游心跳与独立库的导入记录。
